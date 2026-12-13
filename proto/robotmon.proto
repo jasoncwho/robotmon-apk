@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package robotmon;
+
+option go_package = "robotmon/pb";
+option java_package = "com.r2studio.robotmon.grpc";
+option java_multiple_files = true;
+
+// RobotmonService is served by the Go core running inside the privileged
+// "Robotmon Service" process (process 2) and consumed by the app (process 1).
+service RobotmonService {
+  // Health check; also reports service version and screen geometry.
+  rpc Ping(Empty) returns (PingResponse);
+
+  // Evaluates JavaScript synchronously in the shared VM and returns the result
+  // (stringified). Used to load scripts (e.g. index.js) and call helpers.
+  rpc RunScript(RunScriptRequest) returns (RunScriptResponse);
+
+  // Evaluates JavaScript in the background (e.g. "start()"). Only one async
+  // script may run at a time.
+  rpc RunScriptAsync(RunScriptRequest) returns (RunScriptResponse);
+
+  // Interrupts the running async script (and any sync evaluation).
+  rpc StopScript(Empty) returns (Empty);
+
+  // Drops all VM state and creates a fresh JavaScript runtime.
+  rpc ResetVM(Empty) returns (Empty);
+
+  rpc GetScreenshot(ScreenshotRequest) returns (ScreenshotResponse);
+  rpc Tap(TapRequest) returns (Empty);
+  rpc Swipe(SwipeRequest) returns (Empty);
+  rpc KeyEvent(KeyEventRequest) returns (Empty);
+
+  // Streams log lines produced by scripts (console.log / log) and the service.
+  rpc StreamLogs(Empty) returns (stream LogMessage);
+
+  // Terminates the service process.
+  rpc Shutdown(Empty) returns (Empty);
+}
+
+message Empty {}
+
+message PingResponse {
+  string version = 1;
+  int32 screen_width = 2;
+  int32 screen_height = 3;
+  bool script_running = 4;
+  int32 pid = 5;
+}
+
+message RunScriptRequest {
+  string script = 1;
+  // Optional name used in stack traces, e.g. "index.js".
+  string name = 2;
+}
+
+message RunScriptResponse {
+  string result = 1;
+  string error = 2;
+}
+
+message ScreenshotRequest {
+  // Region of interest; width/height 0 means full screen.
+  int32 x = 1;
+  int32 y = 2;
+  int32 width = 3;
+  int32 height = 4;
+  // Output size; 0 keeps the region size.
+  int32 resize_width = 5;
+  int32 resize_height = 6;
+  // JPEG quality 1-100; 0 means PNG.
+  int32 quality = 7;
+}
+
+message ScreenshotResponse {
+  bytes image = 1;
+  string format = 2; // "jpeg" or "png"
+  int32 width = 3;
+  int32 height = 4;
+}
+
+message TapRequest {
+  int32 x = 1;
+  int32 y = 2;
+  int32 during_ms = 3;
+}
+
+message SwipeRequest {
+  int32 x1 = 1;
+  int32 y1 = 2;
+  int32 x2 = 3;
+  int32 y2 = 4;
+  int32 during_ms = 5;
+}
+
+message KeyEventRequest {
+  int32 key_code = 1;
+  int32 during_ms = 2;
+}
+
+message LogMessage {
+  int64 timestamp_ms = 1;
+  string level = 2;
+  string message = 3;
+}

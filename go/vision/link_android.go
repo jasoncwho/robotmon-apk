@@ -1,0 +1,16 @@
+//go:build android
+
+package vision
+
+// Statically links gocv against the OpenCV Android SDK unpacked into
+// third_party/opencv by scripts/setup-toolchain.sh. gocv itself is built with
+// the "customenv" tag and CGO_CPPFLAGS pointing at the SDK headers (see
+// scripts/build-go.sh); cgo aggregates these LDFLAGS into the final link.
+
+/*
+#cgo android,arm64 LDFLAGS: -L${SRCDIR}/../../third_party/opencv/sdk/native/staticlibs/arm64-v8a -L${SRCDIR}/../../third_party/opencv/sdk/native/3rdparty/libs/arm64-v8a -Wl,--start-group -lopencv_stitching -lopencv_gapi -lopencv_objdetect -lopencv_calib3d -lopencv_features2d -lopencv_flann -lopencv_dnn -lopencv_highgui -lopencv_videoio -lopencv_imgcodecs -lopencv_photo -lopencv_video -lopencv_ml -lopencv_imgproc -lopencv_core -lade -lIlmImf -llibjpeg-turbo -llibopenjp2 -llibpng -llibprotobuf -llibtiff -llibwebp -ltbb -littnotify -ltegra_hal -lkleidicv_hal -lkleidicv_thread -lkleidicv -lcpufeatures -Wl,--end-group -static-libstdc++ -lc++_static -lc++abi -landroid -llog -lmediandk -ljnigraphics -lz -ldl -lm
+#cgo android,arm LDFLAGS: -L${SRCDIR}/../../third_party/opencv/sdk/native/staticlibs/armeabi-v7a -L${SRCDIR}/../../third_party/opencv/sdk/native/3rdparty/libs/armeabi-v7a -Wl,--start-group -lopencv_stitching -lopencv_gapi -lopencv_objdetect -lopencv_calib3d -lopencv_features2d -lopencv_flann -lopencv_dnn -lopencv_highgui -lopencv_videoio -lopencv_imgcodecs -lopencv_photo -lopencv_video -lopencv_ml -lopencv_imgproc -lopencv_core -lade -lIlmImf -llibjpeg-turbo -llibopenjp2 -llibpng -llibprotobuf -llibtiff -llibwebp -ltbb -littnotify -ltegra_hal -lcpufeatures -Wl,--end-group -static-libstdc++ -lc++_static -lc++abi -landroid -llog -lmediandk -ljnigraphics -lz -ldl -lm
+#cgo android,386 LDFLAGS: -L${SRCDIR}/../../third_party/opencv/sdk/native/staticlibs/x86 -L${SRCDIR}/../../third_party/opencv/sdk/native/3rdparty/libs/x86 -Wl,--start-group -lopencv_stitching -lopencv_gapi -lopencv_objdetect -lopencv_calib3d -lopencv_features2d -lopencv_flann -lopencv_dnn -lopencv_highgui -lopencv_videoio -lopencv_imgcodecs -lopencv_photo -lopencv_video -lopencv_ml -lopencv_imgproc -lopencv_core -lade -lIlmImf -llibjpeg-turbo -llibopenjp2 -llibpng -llibprotobuf -llibtiff -llibwebp -ltbb -littnotify -lipphal -lippiw -lippicv -lcpufeatures -Wl,--end-group -static-libstdc++ -lc++_static -lc++abi -landroid -llog -lmediandk -ljnigraphics -lz -ldl -lm
+#cgo android,amd64 LDFLAGS: -L${SRCDIR}/../../third_party/opencv/sdk/native/staticlibs/x86_64 -L${SRCDIR}/../../third_party/opencv/sdk/native/3rdparty/libs/x86_64 -Wl,--start-group -lopencv_stitching -lopencv_gapi -lopencv_objdetect -lopencv_calib3d -lopencv_features2d -lopencv_flann -lopencv_dnn -lopencv_highgui -lopencv_videoio -lopencv_imgcodecs -lopencv_photo -lopencv_video -lopencv_ml -lopencv_imgproc -lopencv_core -lade -lIlmImf -llibjpeg-turbo -llibopenjp2 -llibpng -llibprotobuf -llibtiff -llibwebp -ltbb -littnotify -lipphal -lippiw -lippicv -lcpufeatures -Wl,--end-group -static-libstdc++ -lc++_static -lc++abi -landroid -llog -lmediandk -ljnigraphics -lz -ldl -lm
+*/
+import "C"

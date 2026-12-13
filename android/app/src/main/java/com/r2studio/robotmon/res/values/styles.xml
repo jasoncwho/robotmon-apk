@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Robotmon" parent="Theme.AppCompat.DayNight.DarkActionBar" />
+</resources>
