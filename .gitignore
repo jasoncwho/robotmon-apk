@@ -1,0 +1,10 @@
+.tools/
+third_party/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/libs/
+android/local.properties
+*.iml
+.idea/
+go/pb/*.pb.go

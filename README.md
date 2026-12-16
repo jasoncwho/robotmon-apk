@@ -52,14 +52,14 @@ Requirements: Linux x86_64, Go ≥ 1.24, JDK 17+, curl, unzip.
 2. Start the service, using either option below. The service keeps running after you unplug, until the device reboots.
    * From a PC (USB or wireless debugging): `./scripts/launch-service.sh`. You can also copy the command shown in the app:
      ```
-     adb shell "CLASSPATH=\$(pm path com.r2studio.robotmon | head -n1 | cut -d: -f2) nohup app_process /system/bin com.r2studio.robotmon.service.Main --port 8081 > /dev/null 2>&1 &"
+     adb shell "CLASSPATH=\$(pm path com.r2studio.robotmon | head -n1 | cut -d: -f2) nohup app_process /system/bin com.r2studio.robotmon.service.Main --port 8081 >> /data/local/tmp/robotmon-service.log 2>&1 </dev/null &"
      ```
    * On rooted devices, tap **Start service with root** in the app.
 3. Open the app. The status changes to *online*.
 4. Choose a script in **Script Store**, open the **floating controller**, then press ▶.
 
 Service options: `--host 127.0.0.1` (use `0.0.0.0` to allow LAN clients), `--port 8081`, `--storage /sdcard/Robotmon`.
-For debugging, run `FOREGROUND=1 ./scripts/launch-service.sh` to see the service output. To drive the service from a PC, run `adb forward tcp:8081 tcp:8081` and use any gRPC client with the proto.
+For debugging, read `adb shell cat /data/local/tmp/robotmon-service.log`, or run `FOREGROUND=1 ./scripts/launch-service.sh` to see the service output. To drive the service from a PC, run `adb forward tcp:8081 tcp:8081` and use any gRPC client with the proto.
 
 ## Script API (JavaScript)
 
@@ -70,7 +70,7 @@ Images are integer handles. Free them with `releaseImage`. Color results are `{r
 | Basics | `sleep(ms)`, `console.log/info/warn/error(...)`, `log(...)`, `execute(cmd)`, `getStoragePath()`, `readFile(path)`, `writeFile(path, text)` |
 | Screen | `getScreenSize()`, `getScreenshot()`, `getScreenshotModify(x, y, w, h, resizeW, resizeH, quality)` |
 | Input | `tap(x, y, during)`, `swipe(x1, y1, x2, y2, during)`, `tapDown/moveTo/tapUp(x, y, during, pointerId)`, `keycode('HOME' \| 'KEYCODE_BACK' \| 4, during)`, `typing(text, during)` |
-| Images | `getImageSize`, `getImageColor(img, x, y)`, `cropImage`, `resizeImage`, `cloneImage`, `releaseImage`, `openImage(path)`, `saveImage(img, path)`, `getImageBase64(img, quality)` |
+| Images | `getImageSize`, `getImageColor(img, x, y)`, `getImageColors(img, points)`, `cropImage`, `resizeImage`, `cloneImage`, `releaseImage`, `openImage(path)`, `saveImage(img, path)`, `getImageBase64(img, quality)` |
 | OpenCV | `findImage(src, tmpl)`, `findImages(src, tmpl, scoreLimit, countLimit, withoutOverlap)`, `getIdentityScore(a, b)`, `bgrToGray`, `bgrToHsv`, `convertColor(img, code)`, `absDiff(a, b)`, `threshold(img, t, max)`, `eroid/dilate(img, kw, kh)`, `smooth(img, type, size)`, `inRange/outRange(img, minB, minG, minR, minA, maxB, maxG, maxR, maxA)`, `findContours(img, minArea, maxArea)`, `houghCircles(img, method, dp, minDist, param1, param2, minRadius, maxRadius)`, `drawCircle(img, x, y, r, R, G, B, A)` |
 
 These functions modify the image in place: `smooth`, `convertColor`, `threshold`, `eroid`, `dilate` and `drawCircle`. All other image functions return a new handle.

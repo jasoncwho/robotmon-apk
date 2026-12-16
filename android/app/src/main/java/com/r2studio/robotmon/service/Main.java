@@ -1,6 +1,13 @@
 package com.r2studio.robotmon.service;
 
+import android.net.LocalServerSocket;
+
 import java.io.File;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 
 import dalvik.system.PathClassLoader;
 
@@ -20,6 +27,31 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) throws Exception {
+        int port = servicePort(args);
+        if (isServiceListening(port)) {
+            logAlreadyRunning(port);
+            return;
+        }
+        LocalServerSocket startLock;
+        try {
+            startLock = new LocalServerSocket("robotmon-service-start-" + port);
+        } catch (IOException e) {
+            if (isServiceListening(port)) {
+                logAlreadyRunning(port);
+                return;
+            }
+            throw e;
+        }
+        try (LocalServerSocket ignored = startLock) {
+            if (isServiceListening(port)) {
+                logAlreadyRunning(port);
+                return;
+            }
+            runService(args);
+        }
+    }
+
+    private static void runService(String[] args) throws Exception {
         String apk = findApk(System.getProperty("java.class.path", ""));
         if (apk == null) {
             System.err.println("Cannot find APK in CLASSPATH");
@@ -32,6 +64,31 @@ public final class Main {
         ClassLoader loader = new PathClassLoader(apk, libSearchPath, ClassLoader.getSystemClassLoader().getParent());
         Class<?> c = loader.loadClass("com.r2studio.robotmon.service.ServiceMain");
         c.getMethod("main", String[].class).invoke(null, (Object) args);
+    }
+
+    private static int servicePort(String[] args) {
+        for (int i = 0; i + 1 < args.length; i += 2) {
+            if ("--port".equals(args[i])) {
+                return Integer.parseInt(args[i + 1]);
+            }
+        }
+        return ServiceMain.DEFAULT_PORT;
+    }
+
+    private static boolean isServiceListening(int port) throws IOException {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 250);
+            return true;
+        } catch (ConnectException e) {
+            return false;
+        } catch (SocketTimeoutException e) {
+            return true;
+        }
+    }
+
+    private static void logAlreadyRunning(int port) {
+        System.out.println("I/RobotmonService: Service already listening on port " + port
+                + "; duplicate start ignored");
     }
 
     private static String findApk(String classPath) {

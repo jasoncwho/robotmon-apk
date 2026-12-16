@@ -194,6 +194,26 @@ func (vm *VM) registerAPI() {
 		}
 		return rt.ToValue(map[string]any{"r": r, "g": g, "b": b, "a": a})
 	})
+	set("getImageColors", func(c goja.FunctionCall) goja.Value {
+		m := img(c, 0)
+		points, ok := c.Argument(1).(*goja.Object)
+		if !ok || points.ClassName() != "Array" {
+			throw(fmt.Errorf("points must be an array"))
+		}
+		out := make([]any, int(points.Get("length").ToInteger()))
+		for i := range out {
+			point, ok := points.Get(strconv.Itoa(i)).(*goja.Object)
+			if !ok {
+				throw(fmt.Errorf("point %d must be an object", i))
+			}
+			r, g, b, a, err := vision.Color(*m, int(point.Get("x").ToInteger()), int(point.Get("y").ToInteger()))
+			if err != nil {
+				throw(fmt.Errorf("point %d: %w", i, err))
+			}
+			out[i] = map[string]int{"r": r, "g": g, "b": b, "a": a}
+		}
+		return rt.ToValue(out)
+	})
 	set("cropImage", func(c goja.FunctionCall) goja.Value {
 		return newImage(vision.Crop(*img(c, 0), int(intArg(c, 1, 0)), int(intArg(c, 2, 0)), int(intArg(c, 3, 0)), int(intArg(c, 4, 0))))
 	})

@@ -30,6 +30,7 @@ public class ScriptStoreActivity extends AppCompatActivity {
     private ScriptRepository repo;
     private ArrayAdapter<String> adapter;
     private TextView selected;
+    private boolean showControllerAfterPermission;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,8 +42,11 @@ public class ScriptStoreActivity extends AppCompatActivity {
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> {
-            repo.setSelected(adapter.getItem(pos));
+            String name = adapter.getItem(pos);
+            repo.setSelected(name);
             reload();
+            Toast.makeText(this, R.string.script_activated, Toast.LENGTH_SHORT).show();
+            showFloatingController();
         });
         list.setOnItemLongClickListener((p, v, pos, id) -> {
             String name = adapter.getItem(pos);
@@ -66,6 +70,10 @@ public class ScriptStoreActivity extends AppCompatActivity {
             repo = new ScriptRepository(this);
             reload();
         }
+        if (showControllerAfterPermission && Settings.canDrawOverlays(this)) {
+            showControllerAfterPermission = false;
+            startFloatingControllerAndHide();
+        }
     }
 
     private void requestStorageAccess() {
@@ -85,6 +93,22 @@ public class ScriptStoreActivity extends AppCompatActivity {
         }
         requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_PERMISSION_REQUEST);
+    }
+
+    private void showFloatingController() {
+        if (!Settings.canDrawOverlays(this)) {
+            showControllerAfterPermission = true;
+            Toast.makeText(this, R.string.need_overlay, Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        startFloatingControllerAndHide();
+    }
+
+    private void startFloatingControllerAndHide() {
+        startForegroundService(new Intent(this, FloatingControllerService.class));
+        moveTaskToBack(true);
     }
 
     @Override

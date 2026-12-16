@@ -140,8 +140,8 @@ public class FloatingControllerService extends Service {
             return;
         }
         String selected = new ScriptRepository(this).getSelected();
-        if (!"index.js".equals(selected)) {
-            appendLog(getString(R.string.settings_for_index_only));
+        if (selected == null) {
+            appendLog(getString(R.string.no_script));
             return;
         }
         Intent intent = new Intent(this, ScriptSettingsActivity.class);
@@ -163,8 +163,23 @@ public class FloatingControllerService extends Service {
             status.setText(e.getMessage());
             return;
         }
+        ScriptSettingsActivity.SaveCallback saveCallback = success -> {
+            if (success) {
+                startSelectedScript(repo, name, code);
+            } else {
+                status.setText(R.string.settings_save_failed);
+            }
+        };
+        if (ScriptSettingsActivity.saveAndCloseIfOpen(saveCallback)) {
+            return;
+        }
+        startSelectedScript(repo, name, code);
+    }
+
+    private void startSelectedScript(ScriptRepository repo, String name, String code) {
         status.setText(getString(R.string.starting, name));
-        RobotmonClient.get().startScript(name, code, repo.getScriptSettings(name), (r, e) -> {
+        String settingsJson = repo.getScriptSettings(name);
+        RobotmonClient.get().startScript(name, code, settingsJson == null ? "{}" : settingsJson, (r, e) -> {
             if (e != null) {
                 status.setText(getString(R.string.service_unreachable));
             } else if (!r.getError().isEmpty()) {

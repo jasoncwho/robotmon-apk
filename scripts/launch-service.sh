@@ -7,11 +7,12 @@
 set -euo pipefail
 PKG=com.r2studio.robotmon
 PORT="${1:-8081}"
+LOG=/data/local/tmp/robotmon-service.log
 APK=$(adb shell pm path "$PKG" | head -n1 | tr -d '\r' | cut -d: -f2)
 [ -n "$APK" ] || { echo "$PKG is not installed" >&2; exit 1; }
 CMD="CLASSPATH=$APK app_process /system/bin com.r2studio.robotmon.service.Main --port $PORT"
 if [ "${FOREGROUND:-0}" = 1 ]; then
   exec adb shell "$CMD"
 fi
-adb shell "$CMD > /dev/null 2>&1 &" </dev/null
-echo "Service started on device port $PORT. From the PC: adb forward tcp:$PORT tcp:$PORT"
+adb shell "nohup $CMD >> $LOG 2>&1 </dev/null &" </dev/null
+echo "Service started on device port $PORT. Log: $LOG. From the PC: adb forward tcp:$PORT tcp:$PORT"

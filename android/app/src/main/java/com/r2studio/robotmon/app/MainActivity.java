@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.Button;
 import android.widget.ScrollView;
@@ -25,11 +26,18 @@ import java.util.Locale;
 
 /** Robotmon APP (process 1): service status, launch helpers, script store entry. */
 public class MainActivity extends AppCompatActivity {
+    private static final int ROOT_START_PRECHECK_ATTEMPTS = 3;
+    private static final int ROOT_START_CHECK_ATTEMPTS = 10;
+    private static final long ROOT_START_RECENT_HEALTH_MS = 10_000;
+
     private TextView status;
     private TextView logView;
     private ScrollView logScroll;
+    private Button rootStartButton;
     private Runnable cancelLogs;
     private boolean connected;
+    private boolean rootStartPending;
+    private long lastSuccessfulPingAt;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -54,13 +62,8 @@ public class MainActivity extends AppCompatActivity {
             cm.setPrimaryClip(ClipData.newPlainText("adb", ServiceLauncher.adbCommand(this)));
             Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
         });
-        findViewById(R.id.btn_root).setOnClickListener(v -> new Thread(() -> {
-            String err = ServiceLauncher.startWithRoot(this);
-            runOnUiThread(() -> {
-                Toast.makeText(this, err == null ? getString(R.string.root_started) : err, Toast.LENGTH_LONG).show();
-                handler.postDelayed(this::refreshStatus, 1500);
-            });
-        }).start());
+        rootStartButton = findViewById(R.id.btn_root);
+        rootStartButton.setOnClickListener(v -> startServiceWithRoot());
         findViewById(R.id.btn_store).setOnClickListener(v -> startActivity(new Intent(this, ScriptStoreActivity.class)));
         findViewById(R.id.btn_floating).setOnClickListener(v -> showFloating());
         findViewById(R.id.btn_stop_service).setOnClickListener(v -> RobotmonClient.get().shutdown((r, e) ->
@@ -93,6 +96,7 @@ public class MainActivity extends AppCompatActivity {
                 status.setText(getString(R.string.status_offline));
                 return;
             }
+            lastSuccessfulPingAt = SystemClock.elapsedRealtime();
             status.setText(getString(R.string.status_online, r.getVersion(), r.getPid(), r.getScreenWidth(),
                     r.getScreenHeight(), r.getScriptRunning() ? getString(R.string.running) : getString(R.string.idle)));
             if (!connected) {
@@ -100,6 +104,75 @@ public class MainActivity extends AppCompatActivity {
                 startLogs();
             }
         });
+    }
+
+    private void startServiceWithRoot() {
+        if (rootStartPending) {
+            return;
+        }
+        rootStartPending = true;
+        rootStartButton.setEnabled(false);
+        checkServiceBeforeRootStart(0);
+    }
+
+    private void checkServiceBeforeRootStart(int attempt) {
+        RobotmonClient.get().ping((response, error) -> {
+            if (error == null && response != null) {
+                Toast.makeText(this, getString(R.string.service_already_running, response.getPid()),
+                        Toast.LENGTH_LONG).show();
+                finishRootStart();
+                refreshStatus();
+                return;
+            }
+            if (attempt + 1 >= ROOT_START_PRECHECK_ATTEMPTS) {
+                if (lastSuccessfulPingAt > 0
+                        && SystemClock.elapsedRealtime() - lastSuccessfulPingAt < ROOT_START_RECENT_HEALTH_MS) {
+                    Toast.makeText(this, R.string.service_recently_online, Toast.LENGTH_LONG).show();
+                    finishRootStart();
+                    refreshStatus();
+                    return;
+                }
+                launchServiceWithRoot();
+            } else {
+                handler.postDelayed(() -> checkServiceBeforeRootStart(attempt + 1), 500);
+            }
+        });
+    }
+
+    private void launchServiceWithRoot() {
+        new Thread(() -> {
+            String startError = ServiceLauncher.startWithRoot(this);
+            runOnUiThread(() -> {
+                if (startError != null) {
+                    Toast.makeText(this, startError, Toast.LENGTH_LONG).show();
+                    finishRootStart();
+                    refreshStatus();
+                    return;
+                }
+                checkRootServiceStarted(0);
+            });
+        }).start();
+    }
+
+    private void checkRootServiceStarted(int attempt) {
+        RobotmonClient.get().ping((response, error) -> {
+            if (error == null && response != null) {
+                Toast.makeText(this, R.string.root_started, Toast.LENGTH_LONG).show();
+                finishRootStart();
+                refreshStatus();
+            } else if (attempt + 1 >= ROOT_START_CHECK_ATTEMPTS) {
+                Toast.makeText(this, R.string.root_start_timeout, Toast.LENGTH_LONG).show();
+                finishRootStart();
+                refreshStatus();
+            } else {
+                handler.postDelayed(() -> checkRootServiceStarted(attempt + 1), 500);
+            }
+        });
+    }
+
+    private void finishRootStart() {
+        rootStartPending = false;
+        rootStartButton.setEnabled(true);
     }
 
     private void startLogs() {

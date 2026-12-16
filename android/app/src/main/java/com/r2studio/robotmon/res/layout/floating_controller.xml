@@ -15,32 +15,32 @@
         android:padding="4dp"
         android:src="@drawable/ic_robot" />
 
-    <Button
+    <ImageButton
         android:id="@+id/fc_start"
-        style="?android:attr/buttonBarButtonStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="40dp"
-        android:text="▶"
-        android:textColor="#FF4CAF50" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/start_script"
+        android:padding="8dp"
+        android:src="@drawable/fc_start" />
 
-    <Button
+    <ImageButton
         android:id="@+id/fc_stop"
-        style="?android:attr/buttonBarButtonStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="40dp"
-        android:text="■"
-        android:textColor="#FFF44336" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/stop_script"
+        android:padding="8dp"
+        android:src="@drawable/fc_stop" />
 
-    <Button
+    <ImageButton
         android:id="@+id/fc_settings"
-        style="?android:attr/buttonBarButtonStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="40dp"
-        android:text="⚙"
-        android:contentDescription="@string/settings" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/settings"
+        android:padding="8dp"
+        android:src="@drawable/fc_settings" />
 
     <ScrollView
         android:id="@+id/fc_log_scroll"
@@ -57,12 +57,12 @@
             android:textSize="10sp" />
     </ScrollView>
 
-    <Button
+    <ImageButton
         android:id="@+id/fc_close"
-        style="?android:attr/buttonBarButtonStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="40dp"
-        android:text="✕"
-        android:textColor="#FFFFFFFF" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/close_app"
+        android:padding="8dp"
+        android:src="@drawable/fc_close" />
 </LinearLayout>

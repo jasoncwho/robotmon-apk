@@ -74,14 +74,25 @@ public final class ScriptRepository {
     }
 
     public List<String> list() {
+        List<String> out = new ArrayList<>();
         String[] names = dir.list((d, n) -> n.endsWith(".js"));
-        List<String> out = new ArrayList<>(names == null ? Arrays.<String>asList() : Arrays.asList(names));
+        if (names != null) {
+            out.addAll(Arrays.asList(names));
+        }
+        File[] children = dir.listFiles(File::isDirectory);
+        if (children != null) {
+            for (File child : children) {
+                if (new File(child, "index.js").isFile()) {
+                    out.add(child.getName() + "/index.js");
+                }
+            }
+        }
         java.util.Collections.sort(out);
         return out;
     }
 
     public String read(String name) throws IOException {
-        try (InputStream in = new java.io.FileInputStream(new File(dir, name))) {
+        try (InputStream in = new java.io.FileInputStream(scriptFile(name))) {
             return new String(readAll(in), StandardCharsets.UTF_8);
         }
     }
@@ -93,7 +104,11 @@ public final class ScriptRepository {
     }
 
     public boolean delete(String name) {
-        return new File(dir, name).delete();
+        try {
+            return scriptFile(name).delete();
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Downloads a script (blocking; call off the main thread). */
@@ -122,15 +137,49 @@ public final class ScriptRepository {
     }
 
     public String getScriptSettings(String name) {
-        return prefs().getString("settings_" + sanitize(name), null);
+        return prefs().getString("settings_" + name, null);
     }
 
     public void setScriptSettings(String name, String settings) {
-        prefs().edit().putString("settings_" + sanitize(name), settings).apply();
+        prefs().edit().putString("settings_" + name, settings).apply();
     }
 
     public void setSelected(String name) {
         prefs().edit().putString(KEY_SELECTED, name).apply();
+    }
+
+    public String getSettingsPageUrl(String name) throws IOException {
+        if (name.contains("/") || name.contains("\\")) {
+            File script = scriptFile(name);
+            File html = new File(script.getParentFile(), "index.html");
+            if (!html.isFile()) {
+                throw new IOException("Missing settings page: " + html.getName());
+            }
+            return android.net.Uri.fromFile(html).toString();
+        }
+        if (!"index.js".equals(name)) {
+            throw new IOException("No settings page for script");
+        }
+        return "file:///android_asset/scripts/index.html";
+    }
+
+    private File scriptFile(String name) throws IOException {
+        if (name == null || name.isEmpty()) {
+            throw new IOException("Invalid script name");
+        }
+        if (name.contains("/") || name.contains("\\")) {
+            if (!name.matches("[^/\\\\]+/index\\.js")) {
+                throw new IOException("Invalid script path");
+            }
+        } else if (!name.endsWith(".js")) {
+            throw new IOException("Invalid script name");
+        }
+        File root = dir.getCanonicalFile();
+        File script = new File(root, name).getCanonicalFile();
+        if (!script.toPath().startsWith(root.toPath())) {
+            throw new IOException("Invalid script path");
+        }
+        return script;
     }
 
     static String sanitize(String name) {

@@ -9,6 +9,7 @@ import java.io.InputStreamReader;
 public final class ServiceLauncher {
     public static final int PORT = 8081;
     private static final String MAIN = "com.r2studio.robotmon.service.Main";
+    private static final String LOG = "/data/local/tmp/robotmon-service.log";
 
     private ServiceLauncher() {}
 
@@ -16,13 +17,14 @@ public final class ServiceLauncher {
     public static String adbCommand(Context ctx) {
         return "adb shell \"CLASSPATH=\\$(pm path " + ctx.getPackageName()
                 + " | head -n1 | cut -d: -f2) nohup app_process /system/bin " + MAIN
-                + " --port " + PORT + " > /dev/null 2>&1 &\"";
+                + " --port " + PORT + " >> " + LOG + " 2>&1 </dev/null &\"";
     }
 
     /** Shell command (for su / on-device shell) using the known APK path. */
     public static String shellCommand(Context ctx) {
-        return "CLASSPATH=" + ctx.getApplicationInfo().sourceDir + " nohup app_process /system/bin " + MAIN
-                + " --port " + PORT + " > /dev/null 2>&1 &";
+        return "CLASSPATH=" + ctx.getApplicationInfo().sourceDir
+                + " nohup app_process /system/bin " + MAIN + " --port " + PORT
+                + " >> " + LOG + " 2>&1 </dev/null &";
     }
 
     /** Starts the service with root. Returns null on success or an error message. */

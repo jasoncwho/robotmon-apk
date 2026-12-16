@@ -18,18 +18,34 @@ import org.json.JSONObject;
 import java.lang.ref.WeakReference;
 
 public final class ScriptSettingsActivity extends AppCompatActivity {
+    public interface SaveCallback {
+        void onSaved(boolean success);
+    }
+
     private static WeakReference<ScriptSettingsActivity> activeActivity = new WeakReference<>(null);
 
     private ScriptRepository repository;
     private WebView webView;
+    private String selectedScript;
     private boolean pageReady;
     private boolean saveRequested;
+    private SaveCallback pendingSaveCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         repository = new ScriptRepository(this);
-        if (!"index.js".equals(repository.getSelected())) {
+        selectedScript = repository.getSelected();
+        if (selectedScript == null) {
+            finish();
+            return;
+        }
+
+        final String settingsPage;
+        try {
+            settingsPage = repository.getSettingsPageUrl(selectedScript);
+        } catch (java.io.IOException e) {
+            Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -55,7 +71,7 @@ public final class ScriptSettingsActivity extends AppCompatActivity {
         });
         webView.addJavascriptInterface(new SettingsBridge(), "RobotmonSettings");
         webView.addJavascriptInterface(new LegacySettingsBridge(), "JavaScriptInterface");
-        webView.loadUrl("file:///android_asset/scripts/index.html");
+        webView.loadUrl(settingsPage);
     }
 
     @Override
@@ -73,15 +89,20 @@ public final class ScriptSettingsActivity extends AppCompatActivity {
     }
 
     public static boolean saveAndCloseIfOpen() {
+        return saveAndCloseIfOpen(null);
+    }
+
+    public static boolean saveAndCloseIfOpen(SaveCallback callback) {
         ScriptSettingsActivity activity = activeActivity.get();
         if (activity == null) {
             return false;
         }
-        activity.requestSave();
+        activity.requestSave(callback);
         return true;
     }
 
-    private void requestSave() {
+    private void requestSave(SaveCallback callback) {
+        pendingSaveCallback = callback;
         if (!pageReady) {
             saveRequested = true;
             return;
@@ -102,21 +123,36 @@ public final class ScriptSettingsActivity extends AppCompatActivity {
             try {
                 new JSONObject(json);
             } catch (JSONException e) {
-                runOnUiThread(() -> Toast.makeText(ScriptSettingsActivity.this,
-                        R.string.settings_save_failed, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    Toast.makeText(ScriptSettingsActivity.this,
+                            R.string.settings_save_failed, Toast.LENGTH_LONG).show();
+                    completePendingSave(false);
+                });
                 return;
             }
-            repository.setScriptSettings("index.js", json);
+            repository.setScriptSettings(selectedScript, json);
             runOnUiThread(() -> {
                 Toast.makeText(ScriptSettingsActivity.this, R.string.settings_saved, Toast.LENGTH_SHORT).show();
                 finish();
+                completePendingSave(true);
             });
         }
 
         @JavascriptInterface
         public void saveFailed(String error) {
-            runOnUiThread(() -> Toast.makeText(ScriptSettingsActivity.this,
-                    getString(R.string.settings_save_failed) + ": " + error, Toast.LENGTH_LONG).show());
+            runOnUiThread(() -> {
+                Toast.makeText(ScriptSettingsActivity.this,
+                        getString(R.string.settings_save_failed) + ": " + error, Toast.LENGTH_LONG).show();
+                completePendingSave(false);
+            });
+        }
+    }
+
+    private void completePendingSave(boolean success) {
+        SaveCallback callback = pendingSaveCallback;
+        pendingSaveCallback = null;
+        if (callback != null) {
+            callback.onSaved(success);
         }
     }
 
