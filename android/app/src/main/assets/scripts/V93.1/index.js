@@ -8,7 +8,6 @@ var GameBubbleConfig = {
 
   // Chain length that earns a pop, and a cap so a frame full of false circles
   // cannot turn into a long burst of taps mid-chain.
-  minChainForPop: 4,
   maxTaps: 4,
   tapDuring: 10
 };
@@ -339,7 +338,7 @@ var Page = {
       {x: 660, y: 1464, r: 247, g: 174, b: 8, match: true, threshold: 30},      // left of OK button
       {x: 860, y: 1464, r: 247, g: 178, b: 8, match: true, threshold: 30},      // right of OK button
       {x: 940, y: 1464, r: 33, g: 65, b: 107, match: true, threshold: 30},      // right next to OK button
-      {x: 416, y: 790, r: 206, g: 24, b: 49, match: true, threshold: 40}        // red top of Pickup capsule
+      {x: 416, y: 790, r: 206, g: 24, b: 49, match: true, threshold: 40} 
     ],
     back: {x: 320, y: 1464},  // Cancel button
     next: {x: 766, y: 1464}   // OK button
@@ -745,624 +744,67 @@ var Page = {
     next: {x: 867, y: 1270}
   }
 };
-// Top of the square play area in logical coordinates. The board occupies the
-// 1080x1080 square below this line; everything above is score/timer chrome.
-// Mirrors the 465 that Tsum.prototype.detectScreenSize uses for playOffsetY.
-var PlayAreaTopY = 465;
 
-var TiaraLayouts = {
-  2: [{x: 292, y: 973},  {x: 781, y: 1059}],
-  3: [{x: 781, y: 829},  {x: 666, y: 1275}, {x: 306, y: 987}],
-  4: [{x: 292, y: 1232}, {x: 263, y: 829},  {x: 796, y: 757},  {x: 796, y: 1117}],
-  5: [{x: 234, y: 1117}, {x: 882, y: 1102}, {x: 292, y: 771},  {x: 839, y: 742},
-      {x: 551, y: 1304}],
-  6: [{x: 752, y: 757},  {x: 378, y: 728},  {x: 176, y: 973},  {x: 896, y: 1001},
-      {x: 349, y: 1232}, {x: 680, y: 1261}]
+function TaskController() 
+{ 
+  this.tasks = {},this.isRunning = !1, this.interval = 50 
+} 
+
+TaskController.prototype.getFirstPriorityTaskName = function () { 
+  var t = null, n = Date.now();
+   for (var s in this.tasks) { 
+    var i = this.tasks[s]; n - i.lastRunTime < i.interval || (null !== t ? i.priority < t.priority ? t = i : i.interval > t.interval ? t = i : i.lastRunTime < t.lastRunTime && (t = i) : t = i) 
+  } 
+  return null === t ? "" : t.name 
+}, 
+
+TaskController.prototype.loop = function () { 
+  for (console.log("loop start"); this.isRunning;) { 
+    var t = this.getFirstPriorityTaskName(), n = this.tasks[t];
+    void 0 !== n && (n.run(), n.lastRunTime = Date.now(), n.runTimes--, 0 === n.runTimes && delete this.tasks[t]), sleep(this.interval) 
+  } 
+  this.isRunning = !1, console.log("loop stop") 
+}, 
+
+TaskController.prototype.updateRunInterval = function (t) { 
+  t < this.interval && t >= 50 && (this.interval = t) 
+}, 
+
+TaskController.prototype.newTaskObject = function (t, n, s, i, o) { 
+  return { name: t, run: n, interval: s || 1e3, runTimes: i || 0, priority: o, lastRunTime: 0, status: 0 } 
+}, 
+
+TaskController.prototype.newTask = function (t, n, s, i, o) { 
+  if (void 0 === o && (o = !1), "function" == typeof n) { var e = this.newTaskObject(t, n, s, i, 0);
+     o && (e.lastRunTime = Date.now()), this.updateRunInterval(e.interval); 
+     var r = "system_newTask_" + t, a = this.newTaskObject(r, function () { this.tasks[t] = e }.bind(this), 0, 1, -20); 
+     return this.tasks[r] = a, e 
+    } 
+    console.log("Error not a function", t, n) 
+}, 
+    
+TaskController.prototype.removeTask = function (t) { 
+  var n = "system_removeTask_" + Date.now().toString(), s = this.newTaskObject(n, 
+    function () { 
+    delete this.tasks[t] 
+  }.bind(this), 0, 1, -20); 
+  this.tasks[n] = s 
+}, 
+
+TaskController.prototype.removeAllTasks = function () { 
+  var t = "system_removeAllTask_" + Date.now().toString(), n = this.newTaskObject(t, 
+    function () { 
+      for (var t in this.tasks) delete this.tasks[t] 
+    }.bind(this), 0, 1, -20); this.tasks[t] = n 
+}, 
+
+TaskController.prototype.start = function () { 
+  this.isRunning || (this.isRunning = !0, this.loop()) 
+}, 
+
+TaskController.prototype.stop = function () { 
+  this.isRunning && (this.isRunning = !1, console.log("wait loop stop...")) 
 };
-
-// Presents shrink as more of them appear; these are the crop sides that put the
-// present in the same fraction of the frame at every count (measured widths ran
-// 270/275/252/237/237 for counts 2..6).
-var TiaraSlotSide = {
-  2: 300, 3: 295, 4: 280, 5: 265, 6: 260
-};
-
-var TiaraMinnieConfig = {
-  // Resolution the play square is captured at for matching.
-  //
-  // Was briefly dropped to 300 for speed on the strength of the offline sweep
-  // finding 270-720 all scoring 20/20 -- and wrong taps appeared on the device.
-  // Do not lower it again without re-running the harness: the sweep varied this
-  // alone against static frames, which is not the same claim as "300 is safe",
-  // and a cell is only ~5.6 capture pixels wide there, so cell centres snap to
-  // the grid with a tenth of a cell of error and the blur has less to work with.
-  captureSize: 420,
-  // Blur radius, in capture pixels, that makes one pixel read stand in for the
-  // average of its cell -- so it has to stay in proportion to captureSize.
-  captureBlur: 7,
-
-  // The thought bubble is drawn at a fixed spot, so the template is a fixed
-  // crop -- no searching. Verified at (250..255, 870..875) on every dream frame
-  // where the present could be isolated, and +/-16px of error still ranked the
-  // right present first.
-  bubbleX: 252,
-  bubbleY: 872,
-  bubbleSide: 240,
-
-  // Cloud test, used to tell "bubble is up" from "presents are up" and from
-  // "the skill is over". Measured 0.484-0.503 on bubble frames vs 0.019-0.060
-  // on present frames, so the threshold sits in a very wide gap.
-  cloudBox: {x0: 60, y0: 690, x1: 450, y1: 1050},
-  cloudSatMax: 70,
-  cloudValMin: 180,
-  // Sample spacing inside the box, leaving 162 samples. Was briefly 40 (64
-  // samples): the gap between a bubble frame and a present frame is wide enough
-  // for that, but the fraction is also read *during* the bubble's fade, where
-  // the true value passes through the threshold and 64 samples leave a standard
-  // error of 0.06 -- enough to call the cloud gone early.
-  cloudStep: 24,
-  cloudMinFrac: 0.25,
-  // This test is polled in a loop, and it is only asking whether a big pale
-  // blob is present, so it gets its own small capture with no blur. At the
-  // matching resolution each check cost a 420x420 grab plus a 7px blur, which
-  // made the poll slower than the interval it was polling on.
-  cloudCaptureSize: 120,
-
-  // Comparison grid. Each crop is reduced to grid x grid cells; cells are
-  // compared only where the template says the present is, which drops the board
-  // background (dark tsums) and the bubble background (white cloud) alike.
-  // 10 through 20 all scored the same offline, so this is the cheap end of the
-  // range that still held up.
-  grid: 12,
-  satMin: 70,
-  valMin: 170,
-
-  // Per-cell differences are divided by this and clipped at 1, so the score
-  // counts clearly-disagreeing cells instead of averaging away small ones.
-  // Raised the worst-case margin from 0.095 to 0.264 against the same frames.
-  cellSpread: 0.30,
-
-  // A tap needs both of these. The score alone cannot say whether the presents
-  // are up yet: a green template scores 0.461 against ordinary green tsums, so
-  // a board with no presents on it would clear any floor low enough to keep the
-  // real matches (which fall to ~0.44 if the presents are 10px off the table).
-  //
-  // The margin does separate the two, because bare board has no standout winner
-  // -- it reached 0.096 at best, where a real choice screen never scored under
-  // 0.278. So the floor rejects noise and the margin proves a present is there.
-  confidenceFloor: 0.42,
-  marginFloor: 0.12,
-
-  // Tapping a present detonates an area of the board, so the blast wants a full,
-  // still board under it. The play loop clears a chain immediately before the
-  // skill fires (and may have just used the fan), so at activation the tsums are
-  // almost always mid-fall and a blast then catches very few of them.
-  //
-  // How long that takes varies with how much was cleared, so it is measured
-  // rather than guessed: take a coarse brightness fingerprint of the board twice
-  // and watch how much it changes. Falling tsums move it a lot, a settled board
-  // barely at all (only sparkles and the fever glow).
-  //
-  // For scale, that measure is 0 between identical frames, ~0.06 between two
-  // frames of a similar scene, and 0.20-0.30 between wholly different screens.
-  // settleMaxDiff is the one number here not pinned down by measurement, so it
-  // is set loose rather than tight: too strict just means every activation waits
-  // out settleWaitMs, which is the delay this was added to avoid. The timeout
-  // logs the diff it actually saw, which is what to tune from.
-  settleWaitMs: 320,
-  settleMinMs: 60,
-  settlePollMs: 30,
-  settleCapture: 64,
-  settleGrid: 16,
-  settleMaxDiff: 0.03,
-  settleQuietScans: 2,
-
-  // Timings. The bubble is shown once, ~2s after the skill fires, and the
-  // presents ~1s after that. The game timer is stopped while the presents are
-  // up, so the checks made there are free; everything before them costs real
-  // game time, which is what these are sized against.
-  //
-  // Nothing can happen until the skill animation has played, so sit that out
-  // rather than spending ~15 screenshots polling for something that cannot have
-  // happened yet.
-  dreamLeadMs: 1500,
-  // Covers the lead plus a bubble arriving late. Only ever spent in full when
-  // the skill did not actually fire.
-  dreamWaitMs: 3000,
-  dreamSettleMs: 250,
-  // After the bubble clears, the presents take about a second to arrive. Waiting
-  // most of that out first means the matcher never sees the hand-over frames.
-  //
-  // This lead and pollMs have to be read together: matching starts at (however
-  // late the poll noticed the cloud go) + this. Trading one against the other by
-  // their averages caused wrong taps -- doubling pollMs raises the mean lag by
-  // 50ms but the *minimum* stays 0, so shortening this lead to compensate moves
-  // the earliest possible start earlier, and the earliest start is what decides
-  // whether the matcher can catch a present still sliding into place.
-  choiceLeadMs: 500,
-  choiceWaitMs: 6000,
-  pollMs: 100,
-  // The matching loop's own interval: it is not waiting on a known animation but
-  // on the presents becoming readable, and it leaves the moment two scans agree.
-  matchPollMs: 100,
-  agreeScans: 2,
-  pickTaps: 2,
-  pickTapDuring: 60,
-  pickTapGapMs: 50
-};
-
-// Hue names for the debug line, over OpenCV's 0..179 hue range.
-var TiaraHueNames = [
-  {to: 8, name: 'red'},     {to: 20, name: 'orange'},  {to: 32, name: 'yellow'},
-  {to: 44, name: 'lime'},   {to: 75, name: 'green'},   {to: 95, name: 'teal'},
-  {to: 125, name: 'blue'},  {to: 145, name: 'purple'}, {to: 165, name: 'pink'},
-  {to: 180, name: 'red'}
-];
-
-function tiaraHueName(h) {
-  for (var i = 0; i < TiaraHueNames.length; i++) {
-    if (h < TiaraHueNames[i].to) { return TiaraHueNames[i].name; }
-  }
-  return '?';
-}
-
-// A readable "bow/body" summary of a sampled present, so the log says what the
-// script thinks it is looking at rather than just a score.
-function tiaraDescribe(t, grid) {
-  var split = Math.max(1, Math.floor(grid * 0.35));
-  var part = function(r0, r1) {
-    var sx = 0, sy = 0, w = 0;
-    for (var r = r0; r < r1; r++) {
-      for (var c = 0; c < grid; c++) {
-        var k = (r * grid + c) * 5;
-        if (t[k + 4] <= 0) { continue; }
-        sx += t[k]; sy += t[k + 1]; w += t[k + 2];
-      }
-    }
-    if (w <= 0) { return 'white'; }
-    var h = Math.atan2(sy, sx) * 90 / Math.PI;
-    if (h < 0) { h += 180; }
-    return tiaraHueName(h);
-  };
-  return part(0, split) + ' bow / ' + part(split, grid) + ' body';
-}
-
-// Hue vector lookup. Every sampled cell turns its hue into a unit vector; there
-// are a few thousand of those per match, and the hue is a byte.
-//
-// Filled for all 256 values, not just OpenCV's 0..179 hue range, so the table
-// is a total function of the byte and cannot hand back undefined -- an
-// out-of-range hue would otherwise turn the whole score into NaN, which fails
-// every gate silently. The extra entries are the same wrap Math.cos would give.
-var TiaraHueCos = [];
-var TiaraHueSin = [];
-(function() {
-  for (var h = 0; h < 256; h++) {
-    TiaraHueCos.push(Math.cos(h * Math.PI / 90));
-    TiaraHueSin.push(Math.sin(h * Math.PI / 90));
-  }
-})();
-
-// Reduce a template sampled by tiaraSample to just the cells it marks as
-// present, laid out flat.
-//
-// Scoring only ever looks at those cells -- so neither the dark tsums behind a
-// board present nor the white cloud behind the bubble one can influence the
-// result -- which means the other cells of a candidate crop never need to be
-// read at all. On the reference bubbles the mask keeps between 8% and 58% of
-// the 144 cells, around 38% on average, and that is the factor it takes off
-// every candidate.
-function tiaraCompileTemplate(t, grid) {
-  var idx = [], hx = [], hy = [], sat = [], val = [];
-  var cells = grid * grid;
-  for (var i = 0; i < cells; i++) {
-    var k = i * 5;
-    if (t[k + 4] <= 0) { continue; }
-    idx.push(i);
-    hx.push(t[k]); hy.push(t[k + 1]); sat.push(t[k + 2]); val.push(t[k + 3]);
-  }
-  return {idx: idx, hx: hx, hy: hy, sat: sat, val: val, n: idx.length};
-}
-
-// A coarse brightness fingerprint of the play area, cheap enough to take over
-// and over. Used only to tell whether anything on the board is still moving.
-Tsum.prototype.tiaraBoardSignature = function() {
-  var cfg = TiaraMinnieConfig;
-  var n = cfg.settleCapture;
-  var img = getScreenshotModify(
-    this.playOffsetX, this.playOffsetY, this.playWidth, this.playHeight, n, n, 100);
-  var out = [];
-  try {
-    var step = n / cfg.settleGrid;
-    for (var gy = 0; gy < cfg.settleGrid; gy++) {
-      for (var gx = 0; gx < cfg.settleGrid; gx++) {
-        var c = getImageColor(img, Math.floor((gx + 0.5) * step), Math.floor((gy + 0.5) * step));
-        out.push((c.r + c.g + c.b) / 3);
-      }
-    }
-  } finally {
-    releaseImage(img);
-  }
-  return out;
-};
-
-function tiaraSignatureDiff(a, b) {
-  var d = 0;
-  for (var i = 0; i < a.length; i++) { d += Math.abs(a[i] - b[i]); }
-  return d / a.length / 255;
-}
-
-// Hold off activating until the board stops moving.
-//
-// Tapping a present blows up an area of the board, so it pays to fire when the
-// board is full and settled. The play loop clears a chain (and sometimes works
-// the fan) immediately before the skill goes off, and a blast that lands while
-// the tsums are still falling hits far fewer of them.
-Tsum.prototype.tiaraWaitForSettledBoard = function() {
-  var cfg = TiaraMinnieConfig;
-  var start = Date.now();
-  var deadline = start + cfg.settleWaitMs;
-  var prev = this.tiaraBoardSignature();
-  var quiet = 0;
-  var diff = 1;
-  while (Date.now() < deadline) {
-    this.sleep(cfg.settlePollMs);
-    var now = this.tiaraBoardSignature();
-    diff = tiaraSignatureDiff(prev, now);
-    prev = now;
-    // Two quiet readings, not one, so a momentary lull mid-cascade doesn't pass.
-    quiet = diff <= cfg.settleMaxDiff ? quiet + 1 : 0;
-    if (quiet >= cfg.settleQuietScans && Date.now() - start >= cfg.settleMinMs) {
-      if (this.debug) {
-        console.log('[Tiara] board settled in ' + (Date.now() - start) + 'ms, diff ' + diff.toFixed(3));
-      }
-      return true;
-    }
-  }
-  // Fire anyway: a late skill is worth more than a skipped one.
-  log(this.logs.tiaraBusy, diff.toFixed(3));
-  return false;
-};
-
-// Play square at matching resolution, blurred so one pixel read stands in for
-// the average of its cell, then HSV -- where getImageColor gives b=hue 0..179,
-// g=saturation, r=value.
-Tsum.prototype.tiaraCapture = function() {
-  var cfg = TiaraMinnieConfig;
-  var img = getScreenshotModify(
-    this.playOffsetX, this.playOffsetY, this.playWidth, this.playHeight,
-    cfg.captureSize, cfg.captureSize, 100);
-  smooth(img, 1, cfg.captureBlur);
-  convertColor(img, 40);
-  return img;
-};
-
-// The capture pixel each of the grid x grid cells of the logical square
-// (lcx, lcy, side) reads from, flat and in row order. Cells falling outside the
-// capture are marked -1 and read as black.
-//
-// These depend only on the layout tables and the capture size, so every table
-// is worked out once and kept -- the match loop would otherwise redo a few
-// thousand of these multiplies per scan for coordinates that never change.
-function tiaraCellPixels(lcx, lcy, side) {
-  var cfg = TiaraMinnieConfig;
-  var g = cfg.grid;
-  var scale = cfg.captureSize / 1080;
-  var step = side / g;
-  var left = lcx - side / 2;
-  var top = lcy - side / 2;
-  var px = [], py = [];
-  for (var cy = 0; cy < g; cy++) {
-    for (var cx = 0; cx < g; cx++) {
-      var x = Math.round((left + (cx + 0.5) * step) * scale);
-      var y = Math.round((top + (cy + 0.5) * step - PlayAreaTopY) * scale);
-      var inside = x >= 0 && y >= 0 && x < cfg.captureSize && y < cfg.captureSize;
-      px.push(inside ? x : -1);
-      py.push(inside ? y : -1);
-    }
-  }
-  return {px: px, py: py};
-}
-
-var TiaraBubbleCells = null;
-
-function tiaraBubbleCells() {
-  if (TiaraBubbleCells == null) {
-    var cfg = TiaraMinnieConfig;
-    TiaraBubbleCells = tiaraCellPixels(cfg.bubbleX, cfg.bubbleY, cfg.bubbleSide);
-  }
-  return TiaraBubbleCells;
-}
-
-// Read a cell table into grid x grid cells. Each cell carries a
-// saturation-weighted hue vector, saturation, value, and whether it looks like
-// part of a present. Hue goes in as a vector so the 179->0 wrap cannot average
-// a red into a cyan.
-//
-// Only the bubble goes through here; candidates are read and compared in one
-// pass by tiaraScoreCandidate, which never materialises this array.
-Tsum.prototype.tiaraSample = function(img, cells) {
-  var cfg = TiaraMinnieConfig;
-  var n = cfg.grid * cfg.grid;
-  var out = [];
-  for (var i = 0; i < n; i++) {
-    var px = cells.px[i];
-    var h = 0, s = 0, v = 0;
-    if (px >= 0) {
-      var col = getImageColor(img, px, cells.py[i]);
-      h = col.b; s = col.g; v = col.r;
-    }
-    out.push(s * TiaraHueCos[h] / 255);
-    out.push(s * TiaraHueSin[h] / 255);
-    out.push(s / 255);
-    out.push(v / 255);
-    out.push((s >= cfg.satMin && v >= cfg.valMin) ? 1 : 0);
-  }
-  return out;
-};
-
-// Small, unblurred capture for the cloud test only. That test is polled in a
-// loop and only asks whether a big pale blob is on screen, which survives heavy
-// downsampling -- the margin it works with is 0.49 against 0.09.
-Tsum.prototype.tiaraCloudCapture = function() {
-  var n = TiaraMinnieConfig.cloudCaptureSize;
-  return getScreenshotModify(
-    this.playOffsetX, this.playOffsetY, this.playWidth, this.playHeight, n, n, 100);
-};
-
-var TiaraCloudPoints = null;
-
-// The capture pixels the cloud test reads, worked out once instead of on every
-// poll, with the present dropped here rather than tested each time round.
-function tiaraCloudPoints() {
-  if (TiaraCloudPoints != null) { return TiaraCloudPoints; }
-  var cfg = TiaraMinnieConfig;
-  var box = cfg.cloudBox;
-  var size = cfg.cloudCaptureSize;
-  var scale = size / 1080;
-  var half = cfg.bubbleSide / 2;
-  var ex0 = cfg.bubbleX - half, ex1 = cfg.bubbleX + half;
-  var ey0 = cfg.bubbleY - half, ey1 = cfg.bubbleY + half;
-  var xs = [], ys = [];
-  for (var ly = box.y0; ly <= box.y1; ly += cfg.cloudStep) {
-    for (var lx = box.x0; lx <= box.x1; lx += cfg.cloudStep) {
-      // Skip the present itself: only the cloud around it should count.
-      if (lx >= ex0 && lx <= ex1 && ly >= ey0 && ly <= ey1) { continue; }
-      var px = Math.round(lx * scale);
-      var py = Math.round((ly - PlayAreaTopY) * scale);
-      if (px < 0 || py < 0 || px >= size || py >= size) { continue; }
-      xs.push(px); ys.push(py);
-    }
-  }
-  TiaraCloudPoints = {xs: xs, ys: ys, n: xs.length};
-  return TiaraCloudPoints;
-}
-
-// How much of the area around the bubble is pale cloud. Separates "bubble is
-// up" from "presents are up" and from ordinary play by a wide margin: the
-// sample frames read 0.48-0.50 with a bubble and 0.02-0.06 without one.
-// Takes a capture from tiaraCloudCapture, not the matching one.
-//
-// Reads the raw BGR pixel: OpenCV's HSV value is max(b,g,r) and its saturation
-// is 255*(max-min)/max, so the pale test can be made straight from the pixel
-// and the whole-image colour conversion this poll would otherwise run dropped.
-// The saturation is rounded the way OpenCV rounds it, so pixels sitting exactly
-// on the threshold fall the same side of it.
-Tsum.prototype.tiaraCloudFrac = function(img) {
-  var cfg = TiaraMinnieConfig;
-  var pts = tiaraCloudPoints();
-  if (pts.n === 0) { return 0; }
-  var hit = 0;
-  for (var i = 0; i < pts.n; i++) {
-    var col = getImageColor(img, pts.xs[i], pts.ys[i]);
-    var mx = col.r > col.g
-      ? (col.r > col.b ? col.r : col.b)
-      : (col.g > col.b ? col.g : col.b);
-    if (mx < cfg.cloudValMin) { continue; }
-    var mn = col.r < col.g
-      ? (col.r < col.b ? col.r : col.b)
-      : (col.g < col.b ? col.g : col.b);
-    if (Math.round(255 * (mx - mn) / mx) <= cfg.cloudSatMax) { hit++; }
-  }
-  return hit / pts.n;
-};
-
-var TiaraCandidates = null;
-
-// Every present centre from every layout, each with the cell table for the crop
-// size that suits its count. Scored together; the count is never decided.
-function tiaraCandidates() {
-  if (TiaraCandidates != null) { return TiaraCandidates; }
-  var out = [];
-  for (var n = 2; n <= 6; n++) {
-    var slots = TiaraLayouts[n];
-    var side = TiaraSlotSide[n];
-    for (var i = 0; i < slots.length; i++) {
-      var cells = tiaraCellPixels(slots[i].x, slots[i].y, side);
-      out.push({x: slots[i].x, y: slots[i].y, count: n, px: cells.px, py: cells.py});
-    }
-  }
-  TiaraCandidates = out;
-  return out;
-}
-
-// Similarity of one candidate crop to the compiled bubble template, 0..1.
-//
-// Reading the pixel and comparing it happen in the same pass, over the
-// template's cells only, so a candidate costs as many pixel reads as the mask
-// has cells rather than a full grid. Each cell's difference is divided by
-// cellSpread and clipped, which makes the score count clearly-wrong cells
-// instead of averaging away small ones -- worth roughly triple the margin of a
-// plain mean.
-Tsum.prototype.tiaraScoreCandidate = function(img, cand, tpl) {
-  var spread = TiaraMinnieConfig.cellSpread;
-  if (tpl.n <= 0) { return 0; }
-  var d = 0;
-  for (var j = 0; j < tpl.n; j++) {
-    var i = tpl.idx[j];
-    var px = cand.px[i];
-    var chx = 0, chy = 0, cs = 0, cv = 0;
-    if (px >= 0) {
-      var col = getImageColor(img, px, cand.py[i]);
-      cs = col.g / 255;
-      cv = col.r / 255;
-      chx = cs * TiaraHueCos[col.b];
-      chy = cs * TiaraHueSin[col.b];
-    }
-    var cell = (Math.abs(tpl.hx[j] - chx) + Math.abs(tpl.hy[j] - chy)
-              + Math.abs(tpl.sat[j] - cs) + Math.abs(tpl.val[j] - cv)) / 4 / spread;
-    if (cell > 1) { cell = 1; }
-    d += cell;
-  }
-  return 1 - d / tpl.n;
-};
-
-Tsum.prototype.tiaraBestMatch = function(img, tpl) {
-  var cands = tiaraCandidates();
-  var n = cands.length;
-  var scores = [];
-  var bi = 0;
-  var i;
-  for (i = 0; i < n; i++) {
-    scores.push(this.tiaraScoreCandidate(img, cands[i], tpl));
-    if (scores[i] > scores[bi]) { bi = i; }
-  }
-  var best = cands[bi];
-  // Centres from different layouts can land on the same present, and tapping
-  // either is correct, so the margin is measured against the best candidate
-  // that is somewhere else entirely.
-  var rival = -1;
-  for (i = 0; i < n; i++) {
-    var dx = cands[i].x - best.x, dy = cands[i].y - best.y;
-    if (dx * dx + dy * dy < 100 * 100) { continue; }
-    if (rival < 0 || scores[i] > scores[rival]) { rival = i; }
-  }
-  return {
-    x: best.x, y: best.y, count: best.count, score: scores[bi],
-    margin: rival < 0 ? scores[bi] : scores[bi] - scores[rival]
-  };
-};
-
-// Wait for the thought bubble, then read the present inside it.
-Tsum.prototype.tiaraWaitForDream = function(timeoutMs) {
-  var cfg = TiaraMinnieConfig;
-  var deadline = Date.now() + timeoutMs;
-  var seen = false;
-  while (Date.now() < deadline) {
-    var img = this.tiaraCloudCapture();
-    try {
-      seen = this.tiaraCloudFrac(img) >= cfg.cloudMinFrac;
-    } finally {
-      releaseImage(img);
-    }
-    if (seen) { break; }
-    this.sleep(cfg.pollMs);
-  }
-  if (!seen) { return null; }
-  // The bubble scales in; reading it mid-animation gives a shrunken present.
-  this.sleep(cfg.dreamSettleMs);
-  var img2 = this.tiaraCapture();
-  try {
-    return this.tiaraSample(img2, tiaraBubbleCells());
-  } finally {
-    releaseImage(img2);
-  }
-};
-
-// Wait for the presents to land, then tap the one matching the template. The
-// game timer is stopped for this whole stretch, so every check here is free.
-//
-// Three things must agree before a tap goes out: the score clears the floor,
-// the winner beats everything elsewhere by the margin (which is what actually
-// proves a present is there rather than a lucky patch of board), and the same
-// centre wins twice running.
-Tsum.prototype.tiaraPick = function(tpl) {
-  var cfg = TiaraMinnieConfig;
-  var deadline = Date.now() + cfg.choiceWaitMs;
-  var img;
-  // A template with no cells scores every candidate 0, so no tap can ever clear
-  // the floor. Leave now rather than spend choiceWaitMs of full-resolution
-  // captures proving it.
-  if (tpl.n <= 0) { return null; }
-
-  // The presents only exist once the bubble has gone.
-  while (Date.now() < deadline) {
-    img = this.tiaraCloudCapture();
-    var gone;
-    try {
-      gone = this.tiaraCloudFrac(img) < cfg.cloudMinFrac;
-    } finally {
-      releaseImage(img);
-    }
-    if (gone) { break; }
-    this.sleep(cfg.pollMs);
-  }
-  this.sleep(cfg.choiceLeadMs);
-
-  var agree = 0;
-  var last = null;
-  while (Date.now() < deadline) {
-    img = this.tiaraCapture();
-    var m;
-    try {
-      m = this.tiaraBestMatch(img, tpl);
-    } finally {
-      releaseImage(img);
-    }
-    if (m.score >= cfg.confidenceFloor && m.margin >= cfg.marginFloor) {
-      agree = (last != null && last.x === m.x && last.y === m.y) ? agree + 1 : 1;
-      last = m;
-      if (agree >= cfg.agreeScans) {
-        for (var i = 0; i < cfg.pickTaps; i++) {
-          this.tap({x: m.x, y: m.y}, cfg.pickTapDuring);
-          if (i + 1 < cfg.pickTaps) { this.sleep(cfg.pickTapGapMs); }
-        }
-        return m;
-      }
-    } else {
-      agree = 0;
-      last = null;
-      if (this.debug) {
-        console.log('[Tiara] waiting: best ' + m.score.toFixed(2)
-          + ' margin ' + m.margin.toFixed(2) + ' at ' + m.x + ',' + m.y);
-      }
-    }
-    this.sleep(cfg.matchPollMs);
-  }
-  return null;
-};
-
-// One bubble, one pick, per activation.
-//
-// The thought bubble is only shown once, straight after the skill fires -- it
-// does not come back between picks -- so once the present is tapped there is
-// nothing left to wait for and this returns straight away. (The 2-to-6
-// progression happens across activations, not inside one.)
-Tsum.prototype.useTiaraMinniePlusSkill = function() {
-  var cfg = TiaraMinnieConfig;
-  var started = Date.now();
-  this.sleep(cfg.dreamLeadMs);
-  var armed = Date.now();
-  var template = this.tiaraWaitForDream(cfg.dreamWaitMs);
-  if (template == null) {
-    log(this.logs.tiaraNoDream);
-    return 0;
-  }
-  log(this.logs.tiaraDream, tiaraDescribe(template, cfg.grid),
-      'after ' + (Date.now() - armed) + 'ms');
-  // Compiled once and reused by every candidate of every scan.
-  var pick = this.tiaraPick(tiaraCompileTemplate(template, cfg.grid));
-  if (pick == null) {
-    log(this.logs.tiaraUnsure);
-    return 0;
-  }
-  log(this.logs.tiaraPicked, pick.x + ',' + pick.y,
-      'score ' + pick.score.toFixed(2), 'margin ' + pick.margin.toFixed(2),
-      'layout ' + pick.count, 'total ' + (Date.now() - started) + 'ms');
-  return 1;
-};
-
-function TaskController(){this.tasks={},this.isRunning=!1,this.interval=200}TaskController.prototype.getFirstPriorityTaskName=function(){var t=null,n=Date.now();for(var s in this.tasks){var i=this.tasks[s];n-i.lastRunTime<i.interval||(null!==t?i.priority<t.priority?t=i:i.interval>t.interval?t=i:i.lastRunTime<t.lastRunTime&&(t=i):t=i)}return null===t?"":t.name},TaskController.prototype.loop=function(){for(console.log("loop start");this.isRunning;){var t=this.getFirstPriorityTaskName(),n=this.tasks[t];void 0!==n&&(n.run(),n.lastRunTime=Date.now(),n.runTimes--,0===n.runTimes&&delete this.tasks[t]),sleep(this.interval)}this.isRunning=!1,console.log("loop stop")},TaskController.prototype.updateRunInterval=function(t){t<this.interval&&t>=50&&(this.interval=t)},TaskController.prototype.newTaskObject=function(t,n,s,i,o){return{name:t,run:n,interval:s||1e3,runTimes:i||0,priority:o,lastRunTime:0,status:0}},TaskController.prototype.newTask=function(t,n,s,i,o){if(void 0===o&&(o=!1),"function"==typeof n){var e=this.newTaskObject(t,n,s,i,0);o&&(e.lastRunTime=Date.now()),this.updateRunInterval(e.interval);var r="system_newTask_"+t,a=this.newTaskObject(r,function(){this.tasks[t]=e}.bind(this),0,1,-20);return this.tasks[r]=a,e}console.log("Error not a function",t,n)},TaskController.prototype.removeTask=function(t){var n="system_removeTask_"+Date.now().toString(),s=this.newTaskObject(n,function(){delete this.tasks[t]}.bind(this),0,1,-20);this.tasks[n]=s},TaskController.prototype.removeAllTasks=function(){var t="system_removeAllTask_"+Date.now().toString(),n=this.newTaskObject(t,function(){for(var t in this.tasks)delete this.tasks[t]}.bind(this),0,1,-20);this.tasks[t]=n},TaskController.prototype.start=function(){this.isRunning||(this.isRunning=!0,this.loop())},TaskController.prototype.stop=function(){this.isRunning&&(this.isRunning=!1,console.log("wait loop stop..."))};
 
 
 var ts;
@@ -1396,7 +838,7 @@ function debug() {
 }
 
 function log() {
-  sleep(10);
+
   var args = [];
   if (ts !== undefined && ts.showHeartLog && ts.record && ts.record['hearts_count']) {
     var msg = "";
@@ -1447,6 +889,7 @@ var Config = {
 var Button = {
   gameBubblesFrom: {x: 100, y: 632},
   gameBubblesTo: {x: 1000, y: 1532},
+  gameHighScoreCancel: {x: 316, y: 1336},
   gameQuestionCancel: {x: 400, y: 1352},
   gameQuestionCancel2: {x: 400, y: 1072},
   gameStop: {x: 440, y: 1072},
@@ -1465,6 +908,7 @@ var Button = {
     {x: 610, y: 1175}],  // +Combo
   outStart: {x: 500, y: 1592, color: {"a":0,"b":129,"g":111,"r":236}}, // 開始
   outClose: {x: 500, y: 1592, color: {"a":0,"b":7,"g":180,"r":236}}, // 關閉
+  outCloseTodayMIssion: {x: 180, y:1660 , color: {"a":0,"b":7,"g":180,"r":236}}, // 關閉
   outReceive: {x: 910, y: 422},
   outReceiveAll: {x: 800, y: 1422},
   outReceiveOk: {x: 835, y: 1092, color: {"a":0,"b":6,"g":175,"r":236}},
@@ -1555,11 +999,6 @@ var Logs = {
   calculatedPath: 'Calculated path',
   recalculatingPath: 'Connections 0, Recalculating path',
   useSkill: 'Use skill',
-  tiaraNoDream: '[Tiara] No thought bubble appeared',
-  tiaraBusy: '[Tiara] Board still moving, firing anyway; diff',
-  tiaraDream: '[Tiara] Bubble shows',
-  tiaraPicked: '[Tiara] Tapped',
-  tiaraUnsure: '[Tiara] No present matched confidently, stopping',
   gameStart: 'Game Start',
   gaming: 'Gaming (Slow version)',
   fastGaming: 'Gaming (Fast version)',
@@ -1617,11 +1056,6 @@ var LogsTW = {
   calculatedPath: '成功計算路徑',
   recalculatingPath: '路徑數量為 0, 重新辨識',
   useSkill: '使用技能',
-  tiaraNoDream: '[皇冠米妮] 沒有出現想像泡泡',
-  tiaraBusy: '[皇冠米妮] 畫面仍在變動，仍然發動；差異',
-  tiaraDream: '[皇冠米妮] 泡泡顯示',
-  tiaraPicked: '[皇冠米妮] 點擊',
-  tiaraUnsure: '[皇冠米妮] 沒有禮物符合，停止',
   gameStart: '遊戲開始',
   gaming: '遊戲中 (慢速版)',
   fastGaming: '遊戲中 (快速版)',
@@ -1659,37 +1093,11 @@ var LogsTW = {
   endUnlockLevel: '已完成解锁 Tsum 关卡'
 }
 
-// Utils for sending message
-var _userPlan = -1;
-var _lastSendingTime = 0;
-
 function checkFunction(f) {
   return typeof(f) == 'function'
 }
-function checkCanSendMessage() {
-  _userPlan = -1;
-  if (typeof getUserPlan === 'function' && typeof sendNormalMessage === 'function') {
-    _userPlan = getUserPlan();
-  }
-  console.log('User Plan', _userPlan);
-}
-function canSendMessage() {
-  if (_userPlan === -1) {
-    return false;
-  }
-  var during = Date.now() - _lastSendingTime;
-  return _userPlan >= 0 && during > 60 * 60 * 1000;
-}
-function sendMessage(topMsg, msg) {
-  if (canSendMessage()) {
-    _lastSendingTime = Date.now();
-    console.log(sendNormalMessage(topMsg, msg));
-  }
-}
-checkCanSendMessage();
 
 // Utils for Tsum
-
 function usingTimeString(startTime) {
   return Date.now() - startTime;
 }
@@ -1816,26 +1224,28 @@ function calculatePaths(board, logs) {
     return b.length - a.length;
   });
 
-
-  if (ts.debug) {
-    if (typeof debug === 'function' && logs && logs.calculatedPath) {
-      debug(logs.calculatedPath, paths.length);
+  // 4. Drop paths that reuse tsums from an already-selected path. The top
+  // paths are usually the same group seen from different start points;
+  // after the first chain clears, the duplicates point at empty space and
+  // linking them only burns time (and can break the combo).
+  var usedKeys = {};
+  var disjointPaths = [];
+  for (var q = 0; q < paths.length; q++) {
+    var candidate = paths[q];
+    var overlaps = false;
+    for (var r = 0; r < candidate.length; r++) {
+      var nodeKey = candidate[r].x + ',' + candidate[r].y;
+      if (usedKeys[nodeKey]) { overlaps = true; break; }
     }
-
-    // Log detailed breakdown of each path
-    for (var p = 0; p < paths.length; p++) {
-      var currentPath = paths[p];
-      var pathDetails = currentPath.map(function(node) {
-        // Map coordinates or identifiers depending on the object shape
-        if (node && node.x !== undefined && node.y !== undefined) {
-          return "(" + node.x + "," + node.y + ")";
-        }
-        return node.tsumIdx !== undefined ? "idx:" + node.tsumIdx : JSON.stringify(node);
-      }).join(" -> ");
-
-      log("Path #" + (p + 1) + " (Length " + currentPath.length + "): " + pathDetails);
+    if (!overlaps) {
+      for (var s2 = 0; s2 < candidate.length; s2++) {
+        usedKeys[candidate[s2].x + ',' + candidate[s2].y] = true;
+      }
+      disjointPaths.push(candidate);
     }
   }
+  paths = disjointPaths;
+
   return paths;
 }
 
@@ -1877,100 +1287,190 @@ function findGameBubbles(img) {
 }
 
 function findTsums(img) {
-  //var imgSize = getImageSize(img);
-  // Calculate scale factor relative to original base size of 200px
-  //var scale = imgSize.width / Config.screenResize;
-  var scale =  1 ; // Assuming original base size is 200px
   var hsvImg = clone(img);
-  var tmpImg = clone(img);
-  var grayImg = bgrToGray(tmpImg);
-  releaseImage(tmpImg);
-  smooth(grayImg, 1, 7);
-  convertColor(hsvImg, 40);
+  var grayImg = null;
+  try {
+    grayImg = bgrToGray(img);
+    smooth(grayImg, 2, 9);
+    smooth(hsvImg, 1, 22);
+    convertColor(hsvImg, 40);
 
-  var dp = 1;                             // Lower dp (1 or 2) gives better resolution accuracy at larger sizes
-  var minDist = Math.round(20.3 * scale);    // Min distance between circle centers
-  var param1 = 20;                        // Canny high threshold (remains unchanged)
-  var param2 = Math.round(8.88 * scale);     // Accumulator threshold (scales with circle perimeter size)
-  var minRadius = Math.round(8 * scale);  // Scaled minimum circle radius
-  var maxRadius = Math.round(14 * scale); // Scaled maximum circle radius
-
-  var points = houghCircles(grayImg,3, dp, minDist, param1, param2, minRadius, maxRadius); 
-  releaseImage(grayImg);  
-  smooth(hsvImg, 1, 22);
-  var results = [];
-  for (var k in points) {
-    var p = points[k];
-    var hsv1, hsv2, hsv3, hsv4, hsv5;
-    hsv5 = hsv4 = hsv3 = hsv2 = hsv1 = getImageColor(hsvImg, p.x, p.y);
-    if (p.x - 1 >= 0) { hsv2 = getImageColor(hsvImg, p.x - 1, p.y); }
-    if (p.x + 1 < Config.screenResize) { hsv3 = getImageColor(hsvImg, p.x + 1, p.y); }
-    if (p.y - 1 >= 0) { hsv4 = getImageColor(hsvImg, p.x, p.y - 1); }
-    if (p.y + 1 < Config.screenResize) { hsv5 = getImageColor(hsvImg, p.x, p.y + 1); }
-    var avgb = (hsv1.b + hsv2.b + hsv3.b + hsv4.b + hsv5.b) / 5;
-    var avgg = (hsv1.g + hsv2.g + hsv3.g + hsv4.g + hsv5.g) / 5;
-    var avgr = (hsv1.r + hsv2.r + hsv3.r + hsv4.r + hsv5.r) / 5;
-    results.push({x: p.x, y: p.y, z: p.r, b: avgb, g: avgg, r: avgr});
+    var points = houghCircles(grayImg, 3, 1, 22, 20, 10, 8, 14);
+    var textures = readTsumTextures(grayImg, points);
+    var samplePoints = [];
+    for (var k = 0; k < points.length; k++) {
+      var p = points[k];
+      samplePoints.push({x: p.x, y: p.y});
+      samplePoints.push({x: p.x > 0 ? p.x - 1 : p.x, y: p.y});
+      samplePoints.push({x: p.x + 1 < Config.screenResize ? p.x + 1 : p.x, y: p.y});
+      samplePoints.push({x: p.x, y: p.y > 0 ? p.y - 1 : p.y});
+      samplePoints.push({x: p.x, y: p.y + 1 < Config.screenResize ? p.y + 1 : p.y});
+    }
+    var samples = samplePoints.length > 0 ? getImageColors(hsvImg, samplePoints) : [];
+    var results = [];
+    for (var i = 0; i < points.length; i++) {
+      var base = i * 5;
+      var sumB = 0, sumG = 0, sumR = 0;
+      for (var j = 0; j < 5; j++) {
+        sumB += samples[base + j].b;
+        sumG += samples[base + j].g;
+        sumR += samples[base + j].r;
+      }
+      var color = chromaFeature({b: sumB / 5, g: sumG / 5, r: sumR / 5});
+      var point = points[i];
+      results.push({
+        x: point.x, y: point.y, z: point.r,
+        b: color.b, g: color.g, r: color.r,
+        contrast: textures[i].contrast, peak: textures[i].peak
+      });
+    }
+    return results;
+  } finally {
+    if (grayImg !== null) { releaseImage(grayImg); }
+    releaseImage(hsvImg);
   }
+}
 
-  releaseImage(hsvImg);
 
-  return results;
+var ChromaValueWeight = 0.5;
+var ChromaMergeDistance = 40;
+var TextureContrastWeight = 2;
+var TexturePeakWeight = 2;
+var TextureGateFull = 20;
+var TextureGateOff = 35;
+var TextureDisc = (function() {
+  var disc = [{x: 0, y: 0}];
+  var rings = [[3, 8], [6, 12], [8, 16], [10, 20]];
+  for (var i = 0; i < rings.length; i++) {
+    var radius = rings[i][0], count = rings[i][1];
+    for (var j = 0; j < count; j++) {
+      var angle = 2 * Math.PI * j / count;
+      disc.push({x: Math.round(radius * Math.cos(angle)), y: Math.round(radius * Math.sin(angle))});
+    }
+  }
+  return disc;
+})();
+
+function readTsumTextures(grayImg, circles) {
+  var edge = Config.screenResize - 1;
+  var points = [];
+  for (var i = 0; i < circles.length; i++) {
+    for (var j = 0; j < TextureDisc.length; j++) {
+      var x = circles[i].x + TextureDisc[j].x;
+      var y = circles[i].y + TextureDisc[j].y;
+      points.push({
+        x: x < 0 ? 0 : x > edge ? edge : x,
+        y: y < 0 ? 0 : y > edge ? edge : y
+      });
+    }
+  }
+  var grays = points.length > 0 ? getImageColors(grayImg, points) : [];
+  var out = [];
+  for (var c = 0; c < circles.length; c++) {
+    var sum = 0, sumSq = 0, peak = 0;
+    var base = c * TextureDisc.length;
+    for (var d = 0; d < TextureDisc.length; d++) {
+      var value = grays[base + d].r;
+      sum += value;
+      sumSq += value * value;
+      if (value > peak) { peak = value; }
+    }
+    var mean = sum / TextureDisc.length;
+    var variance = sumSq / TextureDisc.length - mean * mean;
+    out.push({contrast: variance > 0 ? Math.sqrt(variance) : 0, peak: peak});
+  }
+  return out;
+}
+
+function textureGate(color) {
+  var radius = Math.sqrt(color.b * color.b + color.g * color.g);
+  if (radius <= TextureGateFull) { return 1; }
+  if (radius >= TextureGateOff) { return 0; }
+  return (TextureGateOff - radius) / (TextureGateOff - TextureGateFull);
+}
+
+function chromaFeature(hsv) {
+  var angle = hsv.b * (Math.PI / 90);
+  return {
+    b: hsv.g * Math.cos(angle),
+    g: hsv.g * Math.sin(angle),
+    r: ChromaValueWeight * hsv.r
+  };
+}
+
+function chromaToHsv(color) {
+  var hue = Math.atan2(color.g, color.b) * (90 / Math.PI);
+  if (hue < 0) { hue += 180; }
+  return {
+    b: hue,
+    g: Math.sqrt(color.b * color.b + color.g * color.g),
+    r: color.r / ChromaValueWeight
+  };
 }
 
 function distance3D(p1, p2) {
-  var d = Math.sqrt((p1.b-p2.b)*(p1.b-p2.b) + (p1.g-p2.g)*(p1.g-p2.g) + (p1.r-p2.r)*(p1.r-p2.r));
-  if (Math.abs(p1.b - p2.b) < 20) { d -= 10; }
-  if (Math.abs(p1.g - p2.g) < 20) { d -= 10; }
-  if (p1.r < 120 && p2.r < 120) { d -= 20; }
-  return d;
+  var db = p1.b - p2.b, dg = p1.g - p2.g, dr = p1.r - p2.r;
+  var distanceSquared = db * db + dg * dg + dr * dr;
+  if (p1.contrast !== undefined && p1.peak !== undefined &&
+      p2.contrast !== undefined && p2.peak !== undefined) {
+    var gate = textureGate(p1) * textureGate(p2);
+    if (gate > 0) {
+      var dc = TextureContrastWeight * (p1.contrast - p2.contrast);
+      var dp = TexturePeakWeight * (p1.peak - p2.peak);
+      distanceSquared += gate * (dc * dc + dp * dp);
+    }
+  }
+  return Math.sqrt(distanceSquared);
 }
 
 
 function classifyTsums(points) {
-
-  var  threshold = 15;
   if (!Array.isArray(points) || points.length === 0) {
     return [];
   }
 
   var clusters = [];
-
   for (var i = 0; i < points.length; i++) {
     var p = points[i];
     var bestCluster = null;
     var minDistance = Infinity;
-
-    // Find the CLOSEST existing cluster within threshold
     for (var j = 0; j < clusters.length; j++) {
       var cluster = clusters[j];
       var d = distance3D(cluster, p);
-
-      if (d < threshold && d < minDistance) {
+      if (d < ChromaMergeDistance && d < minDistance) {
         minDistance = d;
         bestCluster = cluster;
       }
     }
-
     if (bestCluster) {
-      // Add point to closest cluster & update running average color
       bestCluster.points.push(p);
       var count = bestCluster.points.length;
+      var contrast = p.contrast !== undefined ? p.contrast : 0;
+      var peak = p.peak !== undefined ? p.peak : 0;
       bestCluster.sumb += p.b;
       bestCluster.sumg += p.g;
       bestCluster.sumr += p.r;
+      bestCluster.sumContrast += contrast;
+      bestCluster.sumPeak += peak;
       bestCluster.b = bestCluster.sumb / count;
       bestCluster.g = bestCluster.sumg / count;
       bestCluster.r = bestCluster.sumr / count;
+      bestCluster.contrast = bestCluster.sumContrast / count;
+      bestCluster.peak = bestCluster.sumPeak / count;
     } else {
-      // Start a new cluster
+      var contrast = p.contrast !== undefined ? p.contrast : 0;
+      var peak = p.peak !== undefined ? p.peak : 0;
       clusters.push({
         sumb: p.b,
         sumg: p.g,
         sumr: p.r,
+        sumContrast: contrast,
+        sumPeak: peak,
         b: p.b,
         g: p.g,
         r: p.r,
+        contrast: contrast,
+        peak: peak,
         points: [p]
       });
     }
@@ -2064,19 +1564,17 @@ function Tsum(isJP, detect, logs) {
   this.skillLevel = 3;
   this.maxChain = 3;
   this.skillType = '';
-  // Optional safety poll: fire the skill the instant it's ready, even mid-link,
-  // rather than only at the end of each board-scan cycle (see maybeAutoTapSkill).
-  this.skillAutoTap = false;
-  this.skillAutoTapInterval = 500;
-  this._lastSkillAutoTap = 0;
+  this.coronationElsaSkillCount = 0;
+  this.coronationElsaBurstFallback = false;
   this.unlockLevelHoursWait = 0;
   this.sendHearts = false;
   this.keepRuby = false;
   this.showHeartLog = true;
   this.sendHeartMaxDuring = 0;
-  this.useFan = true;
   // Bubble positions from the last board scan, for popGameBubbles.
   this.gameBubbles = [];
+  this.boardClusters = [];
+  this.boardClustersSizes = [];
   // record
   this.record = {
     hearts_count: {
@@ -2088,14 +1586,14 @@ function Tsum(isJP, detect, logs) {
   this.receiveCheckLimit = 5;
   this.clearBubbles = true;
   this.autobuyBoxes = 0;
-  this.noSkillLastFeverSec = 0;
+  // this.noSkillLastFeverSec = 0;
   this.claimAllWithoutCoins = false;
   this.nextMonitorExecution = 0;
   this.lastVisitedPages = {init1: true, init2: true, init3: true};  // trigger initial monitor call on script startup
   this.handleLongSkillAnimations = false;
   // How long the play loop tolerates an unrecognized screen before accepting
   // game over (see confirmGameOver). Must outlast the longest burst-skill
-  // animation; a real game over exits earlier via ScorePage detection.
+  // animation; a real game over exits earlier via a post-round page.
   this.gameOverGraceMs = 20 * 1000;
   this.sendHeartsDownwards = true;
   this.init(detect);
@@ -2114,8 +1612,7 @@ Tsum.prototype.init = function(detect) {
     this.gameWidth = this.screenWidth;
     this.gameHeight = this.screenWidth / 9 * 16;
     this.gameOffsetX = 0;
-    this.gameOffsetY = Math.floor((this.gameHeight - this.screenHeight) / 2);
-    console.log('??', this.gameHeight, this.screenHeight, this.gameWidth);
+    this.gameOffsetY = Math.floor((this.gameHeight - this.screenHeight) / 2); 
   }
 
   if (detect && this.screenHeight / this.screenWidth > 16 / 9) {
@@ -2147,9 +1644,7 @@ Tsum.prototype.init = function(detect) {
 }
 
 Tsum.prototype.sendMoneyInfo = function() {
-  if (!canSendMessage()) {
-    return;
-  }
+
   var x = Math.floor(Button.moneyInfoBox.x * this.captureGameRatio - this.gameOffsetX);
   var y = Math.floor(Button.moneyInfoBox.y * this.captureGameRatio - this.gameOffsetY);
   var w = Math.floor(Button.moneyInfoBox.w * this.captureGameRatio);
@@ -2205,7 +1700,7 @@ Tsum.prototype.startApp = function() {
   log("TsumTsum app starting.");
 }
 
-Tsum.prototype.screenshot = function() {
+Tsum.prototype.screenshot = function(quality) {
   return getScreenshotModify(
     0,
     0,
@@ -2213,7 +1708,7 @@ Tsum.prototype.screenshot = function() {
     this.originScreenHeight,
     this.originScreenWidth / this.resizeRatio,
     this.originScreenHeight / this.resizeRatio,
-    80
+    quality === undefined ? 80 : quality
   );
 }
 
@@ -2293,14 +1788,15 @@ Tsum.prototype.linkTsums = function(path) {
     var y = Math.floor(this.playOffsetY + (point.y + Config.tsumWidth / 2) * this.playHeight / this.playResizeHeight);
     if (j === 0) {
       tapDown(x, y, 10);
+    } else {
+      moveTo(x, y, 10);
     }
-    moveTo(x, y, 12);
     if (j === path.length - 1) {
       tapUp(x, y, 10);
     }
   }
 }
- 
+
 Tsum.prototype.linkLongTsums = function(path) {
   for (var j = 0; j < path.length; j++) {
     var point = path[j];
@@ -2308,13 +1804,15 @@ Tsum.prototype.linkLongTsums = function(path) {
     var y = Math.floor(this.playOffsetY + (point.y + Config.tsumWidth / 2) * this.playHeight / this.playResizeHeight);
     if (j === 0) {
       tapDown(x, y, 10);
+    } else {
+      moveTo(x, y, 25);
     }
-    moveTo(x, y, 25);
     if (j === path.length - 1) {
       tapUp(x, y, 10);
     }
   }
 }
+
 
 // Tap the bubbles the last board scan found. Taps only -- the positions were
 // worked out at scan time -- so this stays inside the window where the chain is
@@ -2331,74 +1829,34 @@ Tsum.prototype.popGameBubbles = function() {
     var y = Math.floor(this.playOffsetY + b.y * this.playHeight / this.playResizeHeight);
     tap(x, y, cfg.tapDuring);
   }
-  if (this.debug) { console.log('[Bubbles] popped ' + count); }
   // A bubble only pops once; forget them until the next scan finds them again.
   this.gameBubbles = [];
-};
-
-// When skillAutoTap is on, fire the skill the moment it's ready instead of
-// waiting for the next useSkill at the end of the board-scan cycle. The gauge
-// can fill and sit ready for seconds while we scan, calculate and link; this is
-// called often (e.g. between chains) but only does a real screenshot/check once
-// per skillAutoTapInterval ms, so the timestamp guard keeps frequent calls cheap.
-// Routes through useSkill so every skill type's activation (and choreography) is
-// handled exactly as the normal end-of-cycle path.
-Tsum.prototype.maybeAutoTapSkill = function(board) {
-  if (!this.skillAutoTap) { return; }
-  var now = Date.now();
-  if (now - this._lastSkillAutoTap < this.skillAutoTapInterval) { return; }
-  this._lastSkillAutoTap = now;
-  if (this.skillType === 'burst' || this.skillType === 'burst_bubbles') {
-    // A bare tap is a complete activation for burst skills, and it's a no-op
-    // while the gauge isn't full -- skip the screenshots entirely.
-    this.tap(Button.gameSkill1, 10);
-    return;
-  }
-  // One readiness read before the full useSkill probe (findPage plus a double
-  // gauge check, several screenshots) so the recurring cost while the gauge is
-  // still filling stays at a single screenshot.
-  var img = this.screenshot();
-  var status;
-  try {
-    status = this.checkSkillReadiness(img, Button.gameSkill1);
-  } finally {
-    releaseImage(img);
-  }
-  if (status === 'active') {
-    this.useSkill(board);
-  }
 };
 
 Tsum.prototype.link = function(paths, board) {
   var isBubble = false;
   for (var i in paths) {
     var path = paths[i];
-    // >= 7 should be correct, but practically the real chain is always shorter
-    // so using a bigger value than theoretically correct
     if (path.length >= 12) {
       isBubble = true;
     }
     this.linkTsums(path);
-    // Pop whatever the last scan saw the moment a long chain lands
-    //if (path.length >= GameBubbleConfig.minChainForPop) {
     this.popGameBubbles();
-    //}
-    // Linking a full batch of chains can take several seconds; check between
-    // chains so a gauge that fills mid-batch fires right away.
-    this.maybeAutoTapSkill(board);
+
   }
   return isBubble;
 }
 
-Tsum.prototype.findPageObject = function(times, timeout) {
+Tsum.prototype.findPageObject = function(times, timeout, srcImg) {
   if (times === undefined) {times = 2;}
   if (timeout === undefined) {timeout = 700;}
+  var ownsSrcImg = !srcImg;
   var start = Date.now();
   var page = null;
   while(this.isRunning) {
     var currentPage = null;
     for (var t = 0; t < times; t++) {
-      var img = this.screenshot();
+      var img = ownsSrcImg ? this.screenshot() : srcImg;
       for (var key in Page) {
         page = Page[key];
         currentPage = null;
@@ -2413,12 +1871,15 @@ Tsum.prototype.findPageObject = function(times, timeout) {
           }
         }
         if (currentPage !== null) {
-          debug(this.logs.currentPage, currentPage.name + ' (' + key + ')', 'findPageObject');
+          //debug(this.logs.currentPage, currentPage.name + ' (' + key + ')', 'findPageObject');
           break;
         }
       }
-      releaseImage(img);
-      this.sleep(100);
+      if (ownsSrcImg) {
+        releaseImage(img);
+      } else {
+        break;
+      }
     } // for times
     if (currentPage !== null) {
       // trigger callback if defined
@@ -2430,14 +1891,14 @@ Tsum.prototype.findPageObject = function(times, timeout) {
       }
       return currentPage;
     }
-    if (Date.now() - start > timeout) {
+    if (!ownsSrcImg || Date.now() - start > timeout) {
       return null;
     }
   }
 }
 
-Tsum.prototype.findPage = function(times, timeout) {
-  var page = this.findPageObject(times, timeout);
+Tsum.prototype.findPage = function(times, timeout, srcImg) {
+  var page = this.findPageObject(times, timeout, srcImg);
   if (page !== null) {
     var name = page.name;
     switch (name) {
@@ -2493,7 +1954,40 @@ Tsum.prototype.exitUnknownPage = function() {
   this.sleep(500);
 }
 
+// Daily-mission pages are sometimes mis-detected as "unknown" (their colors
+// change with mission state), and exitUnknownPage() then taps inside the
+// mission window forever. Escalate instead: known mission back/close spots,
+// No Android Back key and no game restart, so it cannot exit the game.
+Tsum.prototype.escapeStuckPage = function(pageName, repeatCount) {
+  log('Stuck on page:', pageName, 'x' + repeatCount, '- sleep 1 seconds  and do nothing.');
+  this.sleep(1000);
+  log('Click cancel button for high score.');
+  this.tap(Button.gameHighScoreCancel);
+/*   if (pageName === 'TodayMissions' || pageName === 'TodayMission') {
+    this.tap(Page[pageName].back);
+    this.sleep(1000);
+    if (repeatCount >= 1) {
+      // The first back spot did not get us out; try the other mission
+      // page's back spot too.
+      this.tap(Page.TodayMissions.back);
+      this.sleep(700);
+      this.tap(Page.TodayMission.back);
+      this.sleep(700);
+    }
+  }
+  if (repeatCount >= 3) {
+    this.tap({x: 540, y: 1660});
+    this.sleep(700);
+    this.tap(Button.outClose);
+    this.sleep(700);
+    this.tap(Button.outCloseTodayMIssion);
+    this.sleep(1000);
+  } */
+}
+
 Tsum.prototype.goFriendPage = function() {
+  var lastPage = null;
+  var repeatCount = 0;
   while(this.isRunning) {
     if (!this.isAppOn()) {
       this.startApp();
@@ -2505,12 +1999,27 @@ Tsum.prototype.goFriendPage = function() {
     var pageObj = this.findPageObject(2, 1000);
     var page = pageObj != null ? pageObj.name : "unknown";
     log(this.logs.currentPage, page, "goFriend");
+    if (page === lastPage && page !== 'FriendPage') {
+      repeatCount++;
+    } else {
+      lastPage = page;
+      repeatCount = 0;
+    }
+    if (page === 'TodayMissions' || page === 'TodayMission' || (page === 'unknown' && repeatCount >= 3)) {
+      this.escapeStuckPage(page, repeatCount);
+      if (repeatCount >= 8) {
+        lastPage = null;
+        repeatCount = 0;
+      }
+      this.sleep(1000);
+      continue;
+    }
     if (page === 'FriendPage') {
       // check again with 3 seoconds delay (Event notification/page might fly in)
       this.sleep(3000);
       page = this.findPage(1, 500);
       if (page === 'FriendPage') {
-        this.sendMoneyInfo();
+        //this.sendMoneyInfo();
         this.isStartupPhase = false;
         return;
       }
@@ -2523,8 +2032,9 @@ Tsum.prototype.goFriendPage = function() {
       this.tap(pageObj.back);
     }
     this.sleep(1000);
-  }
+  } 
 }
+
 
 Tsum.prototype.checkGameItem = function() {
   var isItemsOn = [false, false, false, false, false, false, false];
@@ -2575,10 +2085,12 @@ Tsum.prototype.checkGameItem = function() {
     }
     this.sleep(500);
   }
-  debug(this.logs.checkBonusItems, isItemsOn);
+  //debug(this.logs.checkBonusItems, isItemsOn);
 }
 
 Tsum.prototype.goGamePlayingPage = function() {
+  var lastPage = null;
+  var repeatCount = 0;
   while(this.isRunning) {
     if (!this.isAppOn()) {
       this.startApp();
@@ -2586,6 +2098,21 @@ Tsum.prototype.goGamePlayingPage = function() {
     var pageObj = this.findPageObject(2, 2000);
     var page = pageObj != null ? pageObj.name : "unknown";
     log(this.logs.currentPage, page, "play");
+    if (page === lastPage && page !== 'GamePlaying' && page !== 'StartPage' && page !== 'FriendPage') {
+      repeatCount++;
+    } else {
+      lastPage = page;
+      repeatCount = 0;
+    }
+    if (page === 'TodayMissions' || page === 'TodayMission' || (page === 'unknown' && repeatCount >= 3)) {
+      this.escapeStuckPage(page, repeatCount);
+      if (repeatCount >= 8) {
+        lastPage = null;
+        repeatCount = 0;
+      }
+      this.sleep(1000);
+      continue;
+    }
     if (page === 'FriendPage') {
       this.tap(pageObj.next);
       this.sleep(3000);
@@ -2593,7 +2120,7 @@ Tsum.prototype.goGamePlayingPage = function() {
     } else if (page === 'StartPage') {
       this.sleep(500);
       this.checkGameItem();
-      this.sendMoneyInfo();
+      //this.sendMoneyInfo();
       this.tap(Button.outStart);
       this.sleep(5000); // avoid checking items again!
       this.lastVisitedPages.gameStart = true;
@@ -2609,7 +2136,8 @@ Tsum.prototype.goGamePlayingPage = function() {
       this.tap(pageObj.next);
       this.sleep(500);
     } else if (page === 'unknown') {
-      this.exitUnknownPage();
+      //this.exitUnknownPage();
+      log(this.logs.gameOver + ' just wait.');
     } else if (page === "ClosePage") {
       this.tap(Page.ClosePage.back);
       this.tap({x: 310, y: 1588 - 140});
@@ -2706,24 +2234,19 @@ Tsum.prototype.getStoreBuyOneButton = function(page) {
   return null;
 };
 
-
 Tsum.prototype.goTsumTsumStorePage = function() {
   if (this.isRunning) {
     if (!this.isAppOn()) {
       this.startApp();
     }
-
     this.goTsumsPage();
     var pageName = "undefined";
-
     for (var i = 0; i < 3; i++) {
       this.tap(this.findPageObject().store);
       this.sleep(3000);
-
       var page = this.findPageObject(5, 2000);
       pageName = page != null ? page.name : 'unknown';
       log("Pg: ", pageName);
-
       if (page !== null && page.name === 'TsumTsumStorePage') {
         var buyOneButton = this.getStoreBuyOneButton(page);
 
@@ -2740,7 +2263,6 @@ Tsum.prototype.goTsumTsumStorePage = function() {
         return false;
       }
     }
-
     log('Unexpected page found:', page, 'goTsumTsumStorePage');
     return false;
   }
@@ -2786,7 +2308,7 @@ Tsum.prototype.useCinderellaSkill = function() {
       for (y = 60; y <= 180; y += 20)
         path.push({x: Math.abs(offset - 100), y: y});
 
-      debug("Cinderella i =", i, ", offset =", offset);
+      //debug("Cinderella i =", i, ", offset =", offset);
       this.linkTsums(path);
     }
   }
@@ -2794,7 +2316,133 @@ Tsum.prototype.useCinderellaSkill = function() {
   this.clearAllBubbles(10, 50, (Button.gameBubblesFrom.y + Button.gameBubblesTo.y) / 2, 200);
 }
 
-Tsum.prototype.useSkill = function(board) {
+var SkillHandlers = {};
+function registerSkill(handler) {
+  for (var i = 0; i < handler.types.length; i++) {
+    SkillHandlers[handler.types[i]] = handler;
+  }
+}
+function skillRandomizeAndWait(ts) {
+  ts.tap(Button.gameRand, 100);
+  ts.sleep(ts.skillInterval - 100);
+}
+registerSkill({
+  types: ['block_pair_tsum'],
+  usesSecondButton: true
+});
+registerSkill({
+  types: ['block_lukej_s'],
+  beforeActivate: function(ts) {
+    ts.tap(Button.skillLuke1, 30);
+    ts.tap(Button.skillLuke2, 30);
+    ts.tap(Button.skillLuke3, 30);
+    ts.tap(Button.skillLuke4, 30);
+  },
+  afterActivate: function(ts) {
+    for (var i = 0; i < 5; i++) {
+      ts.tapDown({x: 820, y: 1200}, 20);
+      ts.moveTo({x: 820, y: 1150}, 20);
+      if (i === 0) {
+        ts.sleep(1160);
+      }
+      ts.sleep(350);
+      ts.moveTo({x: 825, y: 1000}, 20);
+      ts.sleep(100);
+      ts.moveTo({x: 835, y: 800}, 20);
+      ts.sleep(100);
+      ts.moveTo({x: 845, y: 600}, 20);
+      ts.sleep(100);
+      ts.moveTo({x: 850, y: 450}, 20);
+      ts.tapUp({x: 850, y: 420}, 20);
+      ts.sleep(20);
+    }
+    ts.sleep(400);
+    ts.tap(Button.skillLuke1, 30);
+    ts.tap(Button.skillLuke2, 30);
+    ts.tap(Button.skillLuke3, 30);
+    ts.tap(Button.skillLuke4, 30);
+    ts.sleep(400);
+  }
+});
+registerSkill({
+  types: ['block_lightning_mcqueen_plus_s'],
+  beforeActivate: function(ts) {
+    ts.sleep(200);
+  },
+  afterActivate: function(ts) {
+    ts.sleep(2000);
+    for (var i = 1; i <= 20; i += 1) {
+      ts.sleep(50);
+      var img = ts.playScreenshotSquare();
+      var color = getImageColor(img, 120, 184);
+      if (isSameColor({r: 245, g: 0, b: 0}, color, 10)) {
+        ts.tap({x: 670, y: 1050}, 10);
+        i = 20;
+      }
+      releaseImage(img);
+    }
+    ts.sleep(2500);
+  }
+});
+registerSkill({
+  types: ['block_tiara_minnie_plus_s']
+});
+registerSkill({
+  types: ['block_moana_s'],
+  afterActivate: function(ts) {
+    ts.clearAllBubbles(2500, 50);
+  }
+});
+registerSkill({
+  types: ['block_cinderella_s'],
+  afterActivate: function(ts, board) {
+    ts.sleep(1500);
+    ts.useCinderellaSkill(board);
+  }
+});
+registerSkill({
+  types: ['block_rapunzel_plus_s'],
+  afterActivate: function(ts) {
+    ts.sleep(1000);
+    ts.useRapunzelPlusSkill();
+  }
+});
+registerSkill({
+  types: ['block_cpt_ly_s'],
+  afterActivate: function(ts) {
+    ts.tap(Button.gameRand, 100);
+    ts.sleep(2100);
+    ts.tap(Button.skillCptLy1, 10);
+    ts.sleep(50);
+    ts.tap(Button.skillCptLy2, 10);
+    if (ts.skillLevel >= 2) {
+      ts.sleep(500);
+      ts.tap(Button.skillCptLy3, 10);
+    }
+    if (ts.skillLevel >= 4) {
+      ts.sleep(500);
+      ts.tap(Button.skillCptLy3, 10);
+    }
+    if (ts.skillLevel === 6) {
+      ts.sleep(550);
+      ts.tap(Button.skillCptLy3, 10);
+    }
+
+    var bubbleImg = ts.playScreenshotSquare();
+    ts.gameBubbles = findGameBubbles(bubbleImg);
+    releaseImage(bubbleImg);
+    ts.popGameBubbles;
+  }
+});
+registerSkill({
+  types: ['burst_bubbles'],
+  afterActivate: function(ts) {
+    skillRandomizeAndWait(ts);
+    ts.clearAllBubbles(0, 0, 1000, 300);
+  }
+});
+
+Tsum.prototype.useSkill = function(board, srcImg) {
   function isSkillActive(that, img, skillButton) {
     // Don't know the reason why these are checked instead the "active skill" colors, but hopefully for a good reason
     var skillNotActiveColors = [
@@ -2819,307 +2467,50 @@ Tsum.prototype.useSkill = function(board) {
     return false;
   }
 
-  var page = this.findPage(1, 500);
-  if (page !== 'GamePlaying' && page !== 'GamePause') {
-    return false;
-  }
+  //var page = this.findPage(1, 500, srcImg);
+  //if (page !== 'GamePlaying' && page !== 'GamePause') {
+  //  return false;
+  //} 
 
-  for (var i = 0; i < 2; i++) {
-    var img = this.screenshot();
+  var handler = SkillHandlers[this.skillType];
+  var usesSecondButton = !!(handler && handler.usesSecondButton);
+  var checks = srcImg ? 1 : 2;
+  for (var i = 0; i < checks; i++) {
+    var img = srcImg || this.screenshot();
     var skillActive1 = isSkillActive(this, img, Button.gameSkill1);
-    var skillActive2 = this.skillType === 'block_pair_tsum' && isSkillActive(this, img, Button.gameSkill2);
-    releaseImage(img);
+    var skillActive2 = usesSecondButton && isSkillActive(this, img, Button.gameSkill2);
+    if (!srcImg) {
+      releaseImage(img);
+    }
     if (skillActive1 || skillActive2) {
-      if (i === 0) {
-        this.sleep(200);
-      }
+
     } else {
       this.lastVisitedPages.gameSkillInactive = true;
       return false;
     }
   }
   this.lastVisitedPages.gameSkillActive = true;
-  if (this.noSkillLastFeverSec > 0) {
-    var feverAlmostOver = null;
-    do {
-      if (feverAlmostOver) {
-        this.sleep(100);
-      }
-      feverAlmostOver = (function (tsum) {
-        // skip skill activation if fever and fever almost over and enough seconds remaining
-        var img = tsum.screenshot();
-        var fever1 = isSameColor(tsum.getColor(img, {x: 340, y: 310}), {r: 0, g: 40, b: 49}, 80);
-        var feverRingLeft = rgb2hsv(tsum.getColor(img, {x: 332, y: 1666}));
-        var feverRingRight = rgb2hsv(tsum.getColor(img, {x: 746, y: 1666}));
-        var hueDifference = Math.min(
-            Math.abs(feverRingLeft.h - feverRingRight.h),
-            360 - Math.abs(feverRingLeft.h - feverRingRight.h));
-        var fever2 = hueDifference > 20;
-        var feverStartColorHsv = rgb2hsv(tsum.getColor(img, {x: 345, y: 1670}));
-        var offsetX = Math.floor((733 - 345) * tsum.noSkillLastFeverSec / 10);
-        var feverEndColorHsv = rgb2hsv(tsum.getColor(img, {x: 345 + offsetX, y: 1670}));
-        var feverAlmostOver = feverEndColorHsv.v < 90 || Math.abs(feverStartColorHsv.v - feverEndColorHsv.v) > 10;
-        var remainingTimeColor = tsum.getColor(img, {x: 155, y: 190});
-        var fewSecondsLeftColor = tsum.getColor(img, {x: 144, y: 195});
-        var enoughSecondsRemaining = isSameColor(remainingTimeColor, fewSecondsLeftColor, 60);
-        releaseImage(img);
-        // debug({fever1: fever1, fever2: fever2, almostOver: feverAlmostOver, enoughTime: enoughSecondsRemaining});
-        return fever1 && fever2 && feverAlmostOver && enoughSecondsRemaining;
-      })(this);
-    } while (feverAlmostOver);
-  }
   log(this.logs.useSkill);
-  if (this.skillType === 'block_lukej_s') {
-    this.tap(Button.skillLuke1, 30);
-    this.tap(Button.skillLuke2, 30);
-    this.tap(Button.skillLuke3, 30);
-    this.tap(Button.skillLuke4, 30);
-  } else if (this.skillType === 'block_lightning_mcqueen_plus_s') {
-    this.sleep(200);  // let tsums settle
-  } else if (this.skillType === 'block_tiara_minnie_plus_s') {
-    // Her picks detonate the board, so wait for it to stop moving first.
-    this.tiaraWaitForSettledBoard();
+  if (handler && handler.beforeActivate) {
+    handler.beforeActivate(this, board);
   }
   this.tap(Button.gameSkill1);
-  this.sleep(30);
   if (skillActive2) {
     this.tap(Button.gameSkill2);
-    this.sleep(30);
   }
-  if (this.skillType === 'block_lukej_s') {
-    for (var i = 0; i < 5; i++) {
-      this.tapDown({x: 820, y: 1200}, 20);
-      this.moveTo({x: 820, y: 1150}, 20);
-      if (i === 0) {
-        this.sleep(1160);
-      }
-      this.sleep(350);
-      this.moveTo({x: 825, y: 1000}, 20);
-      this.sleep(100);
-      this.moveTo({x: 835, y: 800}, 20);
-      this.sleep(100);
-      this.moveTo({x: 845, y: 600}, 20);
-      this.sleep(100);
-      this.moveTo({x: 850, y: 450}, 20);
-      this.tapUp({x: 850, y: 420}, 20);
-      this.sleep(20);
-    }
-    this.sleep(400);
-    this.tap(Button.skillLuke1, 30);
-    this.tap(Button.skillLuke2, 30);
-    this.tap(Button.skillLuke3, 30);
-    this.tap(Button.skillLuke4, 30);
-    this.sleep(400);
-  } else if (this.skillType === 'block_donald_s' || this.skillType === 'block_donaldx_s') {
-    for (var i1 = 0; i1 < 3; i1++) {
-      for (var bx = Button.gameBubblesFrom.x - 40; bx <= Button.gameBubblesTo.x + 40; bx += 150) {
-        for (var by = Button.gameBubblesFrom.y; by <= Button.gameBubblesTo.y + 100; by += 150) {
-          this.tap({x: bx, y: by}, 10);
-        }
-      }
-    }
-  } else if (this.skillType === 'block_marie_s' || this.skillType === 'block_missbunny_s' || this.skillType === 'block_rabbit_s') {
-    this.clearAllBubbles(2000, 50);
-  } else if(this.skillType === 'block_moana_s') {
-    this.clearAllBubbles(2500, 50);
-  } else if(this.skillType === 'block_mickeyh2015_s') {
-    this.clearAllBubbles(1500, 50);
-  } else if(this.skillType === 'block_snowwhite_s') {
-    this.clearAllBubbles(1300);
-    this.clearAllBubbles(10, 50, (Button.gameBubblesFrom.y + Button.gameBubblesTo.y) / 2);
-  } else if(this.skillType === 'block_cinderella_s') {
-    this.sleep(1500);
-    this.useCinderellaSkill(board);
-  } else if(this.skillType === 'block_woody2_s'){
-    this.sleep(1800);
-    this.tapDown({x: 540, y: 960}, 20);
-    this.moveTo({x: 980, y: 960}, 20);
-    this.sleep(50);
-    for (var i = 0; i < 3; i++) {
-      this.moveTo({x: 100, y: 960}, 20);
-      this.sleep(420);
-      this.moveTo({x: 980, y: 960}, 20);
-      this.sleep(480);
-    }
-    this.tapUp({x: 980, y: 960}, 20);
-  } else if (this.skillType === 'block_cabbage_mickey_s') {
-    // wait for all cabbages being placed
-    this.sleep(3300);
-    // find mickey in cabbage
-    var colorMickeyFace = {r: 245, g: 225, b: 210};
-    var startTime = Date.now();
-    var foundMickey = false;
-    var maybeMickey = null;
-    var color = null;
-    var maxTries = 5;
-    for (var tries = 1; tries <= maxTries && !foundMickey; tries++) {
-      this.sleep(100);
-      img = this.screenshot();
-      smooth(img, 2, 5);
-      for (var y = 720; y < 1380 && !foundMickey; y += 25) {
-        for (var x = 120; x < 1000 && !foundMickey; x +=60) {
-          maybeMickey = {x: x, y: y};
-          color = this.getColor(img, maybeMickey);
-          // if (color.r >= 140)
-          //   color.r = 255;
-          foundMickey |= isSameColor(colorMickeyFace, color, 20);
-          if (foundMickey) {
-            var up, down, left, right;
-            up = down = left = right = maybeMickey;
-            up.y -= 10;
-            down.y += 10;
-            left.x -= 10;
-            right.x += 10;
-            foundMickey = (
-                    isSameColor(colorMickeyFace, this.getColor(img, up), 20)
-                    || isSameColor(colorMickeyFace, this.getColor(img, down), 20))
-                && (
-                    isSameColor(colorMickeyFace, this.getColor(img, left), 20)
-                    || isSameColor(colorMickeyFace, this.getColor(img, right), 20));
-          }
-          if (this.debug) {
-            // logical width is 1080, screenshot usually 360, so reduce xy by factor 3
-            drawCircle(img, x / 3, y / 3, 4, foundMickey ? 0 : 255, foundMickey ? 255 : 0, 0, 0);
-          }
-        }
-      }
-      if (!foundMickey) {
-        debug("*** Didn't find Mickey! ***", function () {
-          if (ts.debug) {
-            saveImage(img, getStoragePath() + "/tmp/boardImg-cabbageMickey_not_found-" + ts.runTimes + "-" + tries + ".jpg");
-            return "Saved screenshot";
-          } else {
-            return "";
-          }
-        });
-      } else {
-        if (this.debug) {
-          saveImage(img, getStoragePath() + "/tmp/boardImg-cabbageMickey-" + ts.runTimes + "-" + tries + ".jpg");
-        }
-      }
-      releaseImage(img);
-    }
-    if (foundMickey && maybeMickey != null) {
-      debug("Found mickey at position", maybeMickey, "with color", color, "in", Date.now() - startTime, "ms.");
-      var tapXY = {x: maybeMickey.x + 15, y: maybeMickey.y + 15};
-      for (i = 0; i < 10; i++)
-        this.tap(tapXY);
-      this.sleep(1000);
-    } else {
-      this.clearAllBubbles();
-    }
-  } else if (this.skillType === 'block_rapunzel_plus_s') {
-    this.sleep(1000);
-    this.useRapunzelPlusSkill();  
-  } else if (this.skillType === 'block_cpt_ly_s'){
-    this.tap(Button.gameRand, 100);
-    this.sleep(2100);
-    this.tap(Button.skillCptLy1, 10);
-    this.sleep(50);
-    this.tap(Button.skillCptLy2, 10);
-    if (this.skillLevel >= 2) {
-      // 3rd tap
-      this.sleep(500);
-      this.tap(Button.skillCptLy3, 10);
-    }
-    if (this.skillLevel >= 4) {
-      // 4th tap
-      this.sleep(500);
-      this.tap(Button.skillCptLy3, 10);
-    }
-    if (this.skillLevel === 6) {
-      // 5th tap
-      this.sleep(550);
-      this.tap(Button.skillCptLy3, 10);
-    }
-
-    var bubbleImg = this.playScreenshotSquare();
-    this.gameBubbles = findGameBubbles(bubbleImg);
-    releaseImage(bubbleImg);
-    this.popGameBubbles();
-    // this.clearAllBubbles(600, 0, 1000, 300);
-  } else if (this.skillType === 'block_tiara_minnie_plus_s'){
-    this.useTiaraMinniePlusSkill();
-    // Always report "did not fire", whatever happened. The caller runs
-    // `while (useSkill())`, and for a skill that takes seconds of choreography
-    // an immediate second go is never right: the gauge still reads active
-    // through the outro, so a `true` here buys another settle wait, lead-in and
-    // bubble wait -- about six seconds of standing still -- before the missing
-    // bubble finally ends it. If the gauge really is full again, the next
-    // board-scan cycle picks it up one cycle later, which costs nothing like
-    // as much.
-    return false;
-  } else if (this.skillType === 'block_lightning_mcqueen_plus_s'){
-    this.sleep(2000);
-    for (i = 1; i <= 20; i+=1) {
-      this.sleep(50);
-      img = this.playScreenshotSquare();
-      color = getImageColor(img, 120, 184);
-      if (isSameColor({r: 245, g: 0, b: 0}, color, 10)) {
-        // max speed detected
-        this.tap({x: 670, y: 1050}, 10);  // tap somewhere into the game
-        i = 20;
-      }
-      releaseImage(img);
-    }
-    this.sleep(2500);
-    // this.clearAllBubbles(600, 0, 1000, 300);
+  if (handler && handler.afterActivate) {
+    handler.afterActivate(this, board);
   } else {
-    this.tap(Button.gameRand, 100); // randomize tsums if tsum supports it
-    this.sleep(this.skillInterval - 100);
-    if (this.skillType === 'burst_bubbles') {
-      this.clearAllBubbles(0, 0, 1000, 300);
-    }
+    skillRandomizeAndWait(this);
   }
   return true;
 }
 
-// Whether firing the fan now would be a waste: the tsums it shuffles are about
-// to be cleared by a skill that is ready or nearly so. It also leaves the board
-// churning right as the skill activates, which matters for skills that read the
-// board on activation (Tiara Minnie+ blows up whatever is under her pick).
-// Costs one screenshot, so only call it where a fan tap is actually pending.
-Tsum.prototype.fanWouldBeWasted = function() {
-  var img = this.screenshot();
-  try {
-    return this.checkSkillReadiness(img, Button.gameSkill1) !== 'far';
-  } finally {
-    releaseImage(img);
-  }
-};
-
-Tsum.prototype.checkSkillReadiness = function(img, skillButton) {
-  // Tiered version of isSkillActive's color check. Same reference colors, two
-  // thresholds: tight (25) means firmly empty; loose (60) is the original
-  // not-active match. Returns 'active', 'almost', or 'far'.
-  var skillNotActiveColors = [
-    {"a": 0, "b": 157, "g": 112, "r": 85},
-    {"a": 0, "b": 181, "g": 139, "r": 72},
-    {"a": 0, "b": 128, "g": 73, "r": 16},
-    {"a": 0, "b": 178, "g": 153, "r": 3},
-    {"a": 0, "b": 255, "g": 215, "r": 33}
-  ];
-  var c = this.getColor(img, skillButton);
-  var matchesTight = false, matchesLoose = false;
-  for (var i = 0; i < skillNotActiveColors.length; i++) {
-    var nc = skillNotActiveColors[i];
-    if (isSameColor(nc, c, 25)) { matchesTight = true; }
-    if (isSameColor(nc, c, 60)) { matchesLoose = true; }
-  }
-  if (!matchesLoose) { return 'active'; }
-  if (!matchesTight) { return 'almost'; }
-  return 'far';
-};
-
-Tsum.prototype.scanBoardQuick = function() {
+Tsum.prototype.scanBoardQuick = function(srcImg) {
   // load game tsums
-  var startTime = Date.now();
-  var srcImg = this.playScreenshotSquare();
-
-  if (this.isPause) {
-    this.tap(Button.gamePause);
-    this.sleep(20);
-    this.tap(Button.gamePause);
+  var ownsSrcImg = !srcImg;
+  if (ownsSrcImg) {
+    srcImg = this.playScreenshotSquare();
   }
 
   var points = findTsums(srcImg);
@@ -3130,55 +2521,55 @@ Tsum.prototype.scanBoardQuick = function() {
   //this.gameBubbles = this.skillType === 'block_tiara_minnie_plus_s'
   //  ? findGameBubbles(srcImg) : [];
   this.gameBubbles = findGameBubbles(srcImg);
-  
   var tcs = classifyTsums(points);
   tcs.sort(function(a, b) { return a.points.length > b.points.length ? -1: 1; });
   var board = [];
+  this.boardClusters = [];
+  this.boardClusterSizes = [];
   for(var i in tcs) {
-    if (i >= this.tsumCount - 1) {
+    if (i >= this.tsumCount ) {
       break;
     }
     var tc = tcs[i];
+    this.boardClusters.push(chromaToHsv(tc));
+    this.boardClusterSizes.push(tc.points.length);
     for (var j in tc.points) {
       var p = tc.points[j];
       board.push({tsumIdx: i, x: p.x - (Config.tsumWidth / 2), y: p.y - (Config.tsumWidth / 2)});
     }
   }
-
-  releaseImage(srcImg);
-
-  if (this.isPause) {
-    this.sleep(Config.gameContinueDelay);
-    this.tap(Button.gameContinue);
-    this.sleep(Config.gameContinueDelay / 2);
-    this.tap(Button.gameContinue);
-    this.sleep(Config.gameContinueDelay / 2);
+  if (ownsSrcImg) {
+    releaseImage(srcImg);
   }
-
   return board;
 }
 
-// GamePlaying is recognized by HUD pixels on the pause/fan buttons, and a
-// long burst-skill animation (e.g. Dapper Hat Mickey) covers them for longer
-// than the old two-check window (~5s) while the game is still running, so the
-// play loop would bail mid-game and stall on the "unknown" screen. Thus, an
-// unrecognized screen alone is not proof of game over; require positive
-// confirmation instead: a game that really ends always reaches a known
-// out-of-game page (the score tally lands on ScorePage). Poll until the HUD
-// comes back (still playing), a known page shows up (game over), or the
-// grace window runs out (the old behavior, just later).
+// An unrecognized screen alone is not proof of game over: long burst-skill
+// animations can cover the HUD while the game is still running. Wait for the
+// HUD to return or for a known post-round page; only assume game over after
+// the grace window has elapsed.
+function isRoundOverPage(page) {
+  return page === 'ScorePage' || page === 'HighScore' || page === 'LevelUp';
+}
+
 Tsum.prototype.confirmGameOver = function() {
   log(this.logs.confirmingGameOver);
-  var deadline = Date.now() + this.gameOverGraceMs;
+  var startedAt = Date.now();
+  var deadline = startedAt + this.gameOverGraceMs;
+  var looks = 0;
   while (this.isRunning) {
-    var page = this.findPage(1, 1500);
+    var page = this.findPage(1, 0);
+    looks++;
     if (page === 'GamePlaying' || page === 'GamePause') {
+      log('Game still active: ' + page);
       return false;
     }
-    if (page !== 'unknown') {
+    if (isRoundOverPage(page)) {
+      log('Game over confirmed by ' + page);
       return true;
     }
     if (Date.now() > deadline) {
+      log('Game over assumed after confirmation timeout (' + looks + ' checks)');
       return true;
     }
     this.sleep(250);
@@ -3187,97 +2578,69 @@ Tsum.prototype.confirmGameOver = function() {
 }
 
 Tsum.prototype.taskPlayGameQuick = function() {
-  this.requestTsumMonitor();
-  log(this.logs.gameStart);
-  this.goGamePlayingPage();
-  log(this.logs.fastGaming);
-  if (this.isPause) {
-    this.sleep(350);
-  }
-  this.runTimes = 0;
-  var clearBubbles = 0;
-  var zeroPath = 0;
-  while(this.isRunning) {
-    var board = this.scanBoardQuick();
-    if (board == null) {
-      break;
-    }
-    debug(this.logs.calculationPathStart);
-    var paths = calculatePaths(board, this.logs);
-    paths = paths.splice(0, 6);
-    //var isBubble = this.link(paths);
-    // Catch a gauge that filled during the scan/calculation above before linking.
-    this.maybeAutoTapSkill(board);
-    var isBubble = this.link(paths, board);
-    if (isBubble) {
-      debug(this.logs.bubbleGenerated);
-      clearBubbles++;
-    }
-    if (paths.length < 3) {
-      zeroPath++;
-      if (zeroPath === 6) {
-        // Same guard as the periodic fan below. Without it this fires the fan
-        // with the skill already full, and useSkill() runs immediately after --
-        // so the skill activates onto a board that is still being tossed about.
-        // It also self-sustains: a churning board scans as few paths, which is
-        // what increments this counter in the first place.
-        if (!this.fanWouldBeWasted()) {
-          this.tap(Button.gameRand, 60);
-          this.tap(Button.gameRand, 60);
-        }
-        zeroPath = 0;
-      }
-    } else {
-      // Counts *consecutive* barren scans: a board that is producing chains is
-      // not stuck, and letting the count carry over between them fires the fan
-      // on a board that never needed shuffling.
-      zeroPath = 0;
-    }
-    // click bubbles
-    if (this.clearBubbles && clearBubbles >= 2) {
-      debug(this.logs.clearBubbles);
-      clearBubbles = 0;
-      // only clearing lower area in order to speed up the cleaning process
-      this.clearAllBubbles(0, 0, (Button.gameBubblesFrom.y + Button.gameBubblesTo.y) / 2);
-    }
-    if (this.useFan && this.runTimes % 4 === 3) {
-      
-      // Skip the fan when the skill is ready or about to be — useSkill() will
-      // fire it next (or the next clear will fill the gauge), so the fan would
-      // just be wasted on tsums about to be cleared.
-      if (!this.fanWouldBeWasted()) {
-        this.tap(Button.gameRand, 60);
-        this.tap(Button.gameRand, 60);
-      }
-    }
-    if (this.isPause) {
-      this.sleep(300);
-    }
-    while (this.useSkill(board)) {
-      if (this.skillType !== "block_cpt_ly_s") {
-        clearBubbles++;
-      }
-    }
 
-    // double check
-    var page = this.findPage(1, 2500);
-    if (page !== 'GamePlaying' && page !== 'GamePause') {
-      if (this.handleLongSkillAnimations) {
-        if (this.confirmGameOver()) {
-          log(this.logs.gameOver);
-          break;
-        }
-      } else {
-        this.sleep(500);
-        page = this.findPage(1, 2500);
-        if (page !== 'GamePlaying' && page !== 'GamePause') {
-          log(this.logs.gameOver);
-          break;
+  this.goGamePlayingPage();
+  this.runTimes = 0;
+  while(this.isRunning) {
+    // Reuse this pre-link frame for board and skill checks; newly-ready skills are seen next loop.
+    var img = this.screenshot(100);
+    var boardCrop = null;
+    var boardImg = null;
+    try {
+      boardCrop = cropImage(
+        img,
+        Math.floor(this.playOffsetX / this.resizeRatio),
+        Math.floor(this.playOffsetY / this.resizeRatio),
+        Math.floor(this.playWidth / this.resizeRatio),
+        Math.floor(this.playHeight / this.resizeRatio)
+      );
+      boardImg = resizeImage(boardCrop, this.playResizeWidth, this.playResizeHeight);
+      releaseImage(boardCrop);
+      boardCrop = null;
+
+      var board = this.scanBoardQuick(boardImg);
+      if (board == null) {
+        break;
+      }
+      var paths = calculatePaths(board, this.logs);
+      paths = paths.splice(0, 6);
+      this.link(paths, board);
+      this.useSkill(board, img);
+      // Page verification costs a full screenshot + detection, so only do
+      // it when the board yielded no chain (possible game over) or every
+      // 15 loops as a safety net.
+      if (paths.length > 0 && (this.runTimes % 15) !== 14) {
+        this.runTimes++;
+        continue;
+      }
+      var page = this.findPage(1, 2500);
+      if (page !== 'GamePlaying' && page !== 'GamePause') {
+        if (this.handleLongSkillAnimations) {
+          if (this.confirmGameOver()) {
+            log(this.logs.gameOver);
+            break;
+          }
+        } else {
+
+          page = this.findPage(1, 2500);
+          if (page !== 'GamePlaying' && page !== 'GamePause') {
+            log(this.logs.gameOver);
+            break;
+          }
         }
       }
+      this.runTimes++;
+    } finally {
+      if (boardCrop !== null) {
+        releaseImage(boardCrop);
+      }
+      if (boardImg !== null) {
+        releaseImage(boardImg);
+      }
+      releaseImage(img);
     }
-    this.runTimes++;
   }
+
 }
 
 Tsum.prototype.taskReceiveAllItems = function() {
@@ -3433,11 +2796,7 @@ Tsum.prototype.skipAd = function () {
     this.tap(Button.outReceiveOk);
   } else {
     log("Ignore Ad");
-    if (Config.debugLogs) {
-      var img = this.screenshot();
-      saveImage(img, this.storagePath + "/tmp/" + this.runTimes + "-detectedAd.jpg");
-      releaseImage(img);
-    }
+
     this.sleep(4000);
     // delete ad
     this.tap({ x: 462, y: 1095});
@@ -3477,14 +2836,10 @@ Tsum.prototype.taskReceiveOneItem = function() {
     var isOk2 = isSameColor(Button.outReceiveItemSetOk.color, this.getColor(img, Button.outReceiveItemSetOk), 35);
     var isTimeout = isSameColor(Button.outReceiveTimeout.color, this.getColor(img, Button.outReceiveTimeout), 35);
     var isHeartWithoutCoins = this.matchesPage('ReceiveHeartWithoutCoins');
-    debug({
-      isItem: isItem, isRuby: isRuby, isNonItem: isNonItem, isAd: isAd, isOk: isOk,
-      isTimeout: isTimeout, timeoutCounter: timeoutCounter
-    });
+
     releaseImage(img);
     if (isItem) {
       if (isAd) {
-        debug("handle ad");
         this.skipAd();
         this.sleep(2000);
         this.lastVisitedPages.receiveOneItemIsAd = true;
@@ -3493,12 +2848,10 @@ Tsum.prototype.taskReceiveOneItem = function() {
       if (receivedHeartWithoutCoins > 2) {
         if (receivedCount <= 5 + receivedHeartWithoutCoins) {
           this.sleep(2000);
-          debug("Should receive all now");
           this.taskReceiveAllItems();
           this.tap(Button.outReceive);
           this.sleep(1500);
         }
-        debug("Closing");
         this.tap(Button.outClose);
         receivedHeartWithoutCoins = 0;
         this.tap(Button.outClose);
@@ -3532,7 +2885,6 @@ Tsum.prototype.taskReceiveOneItem = function() {
         receiveTime = 0;
       }
     } else if (isTimeout) {
-      debug("isTimeout", "taskReceiveOneItem");
       log(this.logs.receiveGiftAgain);
       this.tap(Button.outReceiveOk);
       this.sleep(1000);
@@ -3544,11 +2896,9 @@ Tsum.prototype.taskReceiveOneItem = function() {
       }
       this.sleep(100);
       if (isOk) {
-        debug("isOK", "taskReceiveOneItem")
         this.lastVisitedPages.receiveOneItemIsOK = true;
         this.tap(Button.outReceiveOk);
       } else {
-        debug("isOK2", "taskReceiveOneItem")
         this.lastVisitedPages.receiveOneItemIsOK2 = true;
         this.tap(Button.outReceiveItemSetOk);
       }
@@ -3561,7 +2911,6 @@ Tsum.prototype.taskReceiveOneItem = function() {
       if (this.claimAllWithoutCoins &&  isHeartWithoutCoins)
         receivedHeartWithoutCoins++;
     } else {
-      debug("fetched all so far", "taskReceiveOneItem");
       this.tap(Button.outReceiveClose); // usual close button
     }
     this.sleep(200);
@@ -3571,7 +2920,6 @@ Tsum.prototype.taskReceiveOneItem = function() {
     }
 
     if (Date.now() - receiveTime > 3000) {
-      debug("took more than 3 seconds", "taskReceiveOneItem");
       this.tap(Button.outClose);
       this.goFriendPage();
       this.sleep(500);
@@ -3610,11 +2958,10 @@ Tsum.prototype.taskReceiveOneItem = function() {
 }
 
 Tsum.prototype.friendPageGoToSelf = function() {
-  debug("'Scrolling' to own player ranking");
+
   this.tap(Button.outHomePage, 100);
   this.sleep(2000);
   this.tap(Button.outFriendPage, 100);
-  debug("'Scrolled' to own player ranking");
   this.sleep(2000);
 }
 
@@ -3650,10 +2997,8 @@ Tsum.prototype.doHeartSending = function(startTime) {
     this.requestTsumMonitor();
     times++;
     if (times % 15 === 0) {
-      debug("Ensuring friends page");
       this.goFriendPage();
       this.lastVisitedPages.friends = true;
-      debug("Ensured friends page");
     }
     var heartsPos = [];
 
@@ -3666,7 +3011,6 @@ Tsum.prototype.doHeartSending = function(startTime) {
         y += 140;
       }
     }
-    debug("Found " + heartsPos.length + " hearts on current page");
     var isZero = true;
     var fx = Button.outFriendScoreFrom.x;
     var tx = Button.outFriendScoreTo.x;
@@ -3685,8 +3029,6 @@ Tsum.prototype.doHeartSending = function(startTime) {
     releaseImage(img);
 
     var isEnd = !isNotEnd && isEnd1 && isEnd2 && isEnd3;
-    debug('isNotEnd', isNotEnd, 'isEnd1', isEnd1, 'isEnd2', isEnd2, 'isEnd3', isEnd3, 'isEnd', isEnd, 'retry', retry, 'heartsLength', heartsPos.length, 'isZero', isZero);
-
     if (isOk && heartsPos.length === 0) {
       this.tap(Button.outReceiveOk);
     }
@@ -3703,7 +3045,6 @@ Tsum.prototype.doHeartSending = function(startTime) {
           this.sleep(1000);
           this.friendPageGoToSelf();
         }
-        debug("Ending taskSendHearts");
         this.sendHeartsDownwards = !this.sendHeartsDownwards;
         // we're finished if we reached the top of the ranking and will send downwards again on the next run
         finished = this.sendHeartsDownwards;
@@ -3711,23 +3052,19 @@ Tsum.prototype.doHeartSending = function(startTime) {
     } else {
       var rTimes = 0;
       for (var h in heartsPos) {
-        debug("Try sending heart to", h);
+
         var success = this.sendHeart(heartsPos[h]);
-        debug("Tried sending heart to", h, "with success=" + success);
+
         if (!success) {
-          debug("Try again sending heart to", h);
           success = this.sendHeart(heartsPos[h]);
-          debug("Tried again sending heart to", h, "with success=" + success);
         }
         if (success) {
           rTimes++;
           this.record['hearts_count'].sentCount++;
           this.lastVisitedPages.sendHeartSuccess = true;
         } else {
-          debug("Try return to FriendPage");
           this.goFriendPage();
           this.sleep(1000);
-          debug("Tried return to FriendPage");
         }
         if (!this.isRunning) {
           return true;  // don't let the surrounding job retry this immediately, so we pretend to be finished
@@ -3759,7 +3096,6 @@ Tsum.prototype.doHeartSending = function(startTime) {
 }
 
 Tsum.prototype.taskSendHearts = function() {
-  debug("Started taskSendHearts");
   if (this.findPage() === 'GamePause')
     return;
   log(this.logs.friendsPage);
@@ -3775,7 +3111,6 @@ Tsum.prototype.taskSendHearts = function() {
   var finished;
   do {
     finished = this.doHeartSending(startTime);
-    debug("Finished doHeartSending with result " + finished);
     this.sleep(2000);
     if (!finished) {
       this.friendPageGoToSelf();
@@ -3783,7 +3118,6 @@ Tsum.prototype.taskSendHearts = function() {
     }
     this.sleep(2000);
   } while (!finished)
-  debug("Finished taskSendHearts");
 }
 
 Tsum.prototype.taskAutoUnlockLevel = function() {
@@ -3830,7 +3164,6 @@ Tsum.prototype.taskAutoUnlockLevel = function() {
     btn = orderButtons[i];
     if (isSameColor(btn, this.getColor(img, btn))) {
       formerOrderButton = btn;
-      debug("Found active button: " + btn.name);
       break;
     }
   }
@@ -3853,11 +3186,8 @@ Tsum.prototype.taskAutoUnlockLevel = function() {
     img = this.screenshot();
     for (i = 0; i < lockIcons.length; i++) {
       var lockIcon = lockIcons[i];
-      debug("Checking for lock on i=" + i);
       var realColor = this.getColor(img, lockIcon);
-      debug("For i=" + i + " I found color " + JSON.stringify(realColor));
       if (isSameColor(lockIcon, realColor)) {
-        debug("Unlocking i=" + i);
         this.lastVisitedPages.autoUnlockLevelUnlock = true;
         var tsumButton = {x: lockIcon.x, y: lockIcon.y - 100};
         this.tap(tsumButton);
@@ -3868,9 +3198,7 @@ Tsum.prototype.taskAutoUnlockLevel = function() {
         this.sleep(5000);
         this.tap({x: 600, y: 600}); // just tap anywhere to close the confirmation dialog
         this.sleep(1000);
-        debug("Unlocked i=" + i);
       } else {
-        debug("No lock found for i=" + i);
         allLocked = false;
         break;
       }
@@ -3879,7 +3207,6 @@ Tsum.prototype.taskAutoUnlockLevel = function() {
 
     // scroll to next page if all Tsums were locked
     if (allLocked) {
-      debug("Clicking scroll button to move to next page")
       this.tap({x: 1030, y: 1193, r: 212, g: 239, b: 246}); // arrow, scroll right to next page
       this.sleep(3000);
     }
@@ -3941,11 +3268,9 @@ Tsum.prototype.taskAutoBuyBoxes = function() {
           log("Buying finished");
           break;
         }
-
         var buyOneButton = this.getStoreBuyOneButton(page);
         if (buyOneButton === null) {
           // Wait once and check the Store again.
-          
           this.sleep(500);
           var retryPage = this.findPageObject(1, 200);
 
@@ -3958,10 +3283,10 @@ Tsum.prototype.taskAutoBuyBoxes = function() {
 
           if (buyOneButton === null) {
             log("Finish with", this.autobuyBoxes, "boxes to buy due to unavailable 1x box");
-            break;
+          break;
           }
         }
-
+      
       this.tap(buyOneButton);  
     }
   
@@ -3969,11 +3294,9 @@ Tsum.prototype.taskAutoBuyBoxes = function() {
       this.tap(page.next);
     }
 
-      if (page === lastPage) {
+    if (page === lastPage) {
         countSamePage++;
-        debug("countSamePage =", countSamePage);
         if (countSamePage % 10 === 0) {
-          debug("I'm stuck?!");
           this.exitUnknownPage();
         }
       } else {
@@ -4034,7 +3357,6 @@ Tsum.prototype.requestTsumMonitor = function(force) {
     this.nextMonitorExecution = Date.now() + 60 * 1000;
     this.lastVisitedPages = {};
   } else {
-    debug("Skipping TsumMonitor call");
   }
 }
 
@@ -4071,25 +3393,20 @@ Tsum.prototype.sendHeart = function(btn) {
       var isSentBtn = isSameColor(btn.color2, this.getColor(img, btn), 40);
       releaseImage(img);
       if ((isSendBtn || !isSentBtn) && !isGift && !isSent) {
-        debug("sendHeart A-A", Date.now() / 1000);
         this.tap(btn);
       } else {
-        debug("sendHeart A-B", Date.now() / 1000);
         unknownCount += 1;
       }
     } else if (page === "GiftHeart") {
       this.lastVisitedPages.sendHeartGiftHeart = true;
       this.tap(Button.outReceiveOk);
       isGift = true;
-      debug("sendHeart B", Date.now() / 1000);
     } else if (page === "Received") {
       this.lastVisitedPages.sendHeartReceived = true;
       this.sleep(100);
       this.tap(Button.outSendHeartClose);
-      debug("sendHeart C", Date.now() / 1000);
       if (isGift) {
         isSent = true;
-        debug("sendHeart C-C", Date.now() / 1000);
         this.sleep(100);
         return true;
       }
@@ -4102,7 +3419,6 @@ Tsum.prototype.sendHeart = function(btn) {
       unknownCount++;
     }
     if (unknownCount >= 15) {
-      debug(this.logs.UnknownState);
       return false;
     }
     // this.sleep(150);
@@ -4123,6 +3439,11 @@ Tsum.prototype.sleep = function(t) {
       waitTime -= 500;
     }
   }
+}
+
+Tsum.prototype.sleepUntil = function(t){
+  var d = t - Date.now();
+  if(d > 0) { this.sleep(d); }
 }
 
 Tsum.prototype.isOnScreenshot = function(img, pageObject, colorDiff) {
@@ -4156,13 +3477,11 @@ function start(settings) {
   ts.skillInterval = settings['skillWaitingTime'] * 1000;
   ts.skillLevel = settings['skillLevel'];
   ts.skillType = settings['skillType'];
-  ts.skillAutoTap = !!settings['skillAutoTap'];
   ts.unlockLevelHoursWait = settings["unlockLevelHoursWait"];
   ts.sendHearts = settings['sendHeartsAuto'];
   ts.showHeartLog = true;
   ts.keepRuby = settings['receiveHeartsSkipRuby'];
   ts.sendHeartMaxDuring = settings['sendHeartsMaxRuntime'] * 60 * 1000;
-  ts.useFan = settings['useFan'];
   if (settings['recordSenderEnlarge']) {
     ts.resizeRatio = 1;
   }
@@ -4186,7 +3505,7 @@ function start(settings) {
   Config.debugLogs = settings['debugLogs'];
   Config.maxChain = settings['maxChain'];
   ts.autobuyBoxes = settings['autobuyBoxes'];
-  ts.noSkillLastFeverSec = settings['noSkillLastFeverSec'];
+  // ts.noSkillLastFeverSec = settings['noSkillLastFeverSec'];
   ts.claimAllWithoutCoins = settings['claimAllWithoutCoins'];
   ts.tsumMonitorUrl = settings['tsumMonitorUrl'] || "";
   ts.tsumAppRestartFrequency = settings['tsumAppRestartFrequency'];
@@ -4197,10 +3516,10 @@ function start(settings) {
   }
 
   gTaskController = new TaskController();
-  if (ts.tsumMonitorUrl.length > 0) {
-    gTaskController.newTask('requestTsumMonitor', ts.taskRequestTsumMonitor.bind(ts), 30 * 1000, 0);
+  if(settings['autobuyBoxes']) {
+    gTaskController.newTask('taskAutoBuyBoxes', ts.taskAutoBuyBoxes.bind(ts), 60 * 1000, 0);
   }
-  gTaskController.newTask('taskAutoBuyBoxes', ts.taskAutoBuyBoxes.bind(ts), 60 * 1000, 0);
+
   if (settings['receiveHeartsOneByOne']) {
     gTaskController.newTask('receiveOneItem', ts.taskReceiveOneItem.bind(ts), settings['mailMinWait'] * 60 * 1000, 0);
   }
@@ -4218,12 +3537,10 @@ function start(settings) {
       if (settings['unlockLevelHoursWait'] > 0) {
         gTaskController.newTask('autoUnlockLevel', ts.taskAutoUnlockLevel.bind(ts), settings['unlockLevelHoursWait'] * 60 * 60 * 1000, 0);
       }
-      gTaskController.newTask('taskPlayGameQuick', ts.taskPlayGameQuick.bind(ts), 3 * 1000, 0);
+      gTaskController.newTask('taskPlayGameQuick', ts.taskPlayGameQuick.bind(ts), 3000, 0);
     }
   }
-  sleep(500);
   gTaskController.start();
-  log(ts.logs.TaskControllerStop);
 }
 
 function stop() {
@@ -4385,7 +3702,6 @@ function rgb2hsv(rgb) {
   return {h: 60 * (h < 0 ? h + 6 : h), s: Math.round(v && c / v * 100), v: Math.round(v * 100)};
 }
 
-
 Tsum.prototype.useRapunzelPlusSkill = function () {
     var path = [];
 
@@ -4420,21 +3736,6 @@ Tsum.prototype.useRapunzelPlusSkill = function () {
     addVertical(110, false);
     addHorizontal(60, 110, 150);
     addVertical(150, true);
-
-    if (this.debug) {
-      if (typeof debug === 'function' && this.logs && this.logs.calculatedPath) {
-        debug(this.logs.calculatedPath, path.length);
-      }
-
-      var pathDetails = path.map(function(node) {
-        if (node && node.x !== undefined && node.y !== undefined) {
-          return "(" + node.x + "," + node.y + ")";
-        }
-        return JSON.stringify(node);
-      }).join(" -> ");
-
-      log("Rapunzel+ Path (Length " + path.length + "): " + pathDetails);
-    }
 
     this.linkLongTsums(path);
 }

@@ -15,7 +15,9 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.widget.ImageButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -28,8 +30,11 @@ public class FloatingControllerService extends Service {
     private WindowManager wm;
     private View root;
     private TextView status;
+    private ImageButton toggleButton;
     private ScrollView logScroll;
     private Runnable cancelLogs;
+    private boolean scriptRunning;
+    private boolean togglePending;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -96,17 +101,21 @@ public class FloatingControllerService extends Service {
         root = LayoutInflater.from(this).inflate(R.layout.floating_controller, null);
         status = root.findViewById(R.id.fc_status);
         logScroll = root.findViewById(R.id.fc_log_scroll);
+        toggleButton = root.findViewById(R.id.fc_toggle);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = 0;
-        lp.y = 200;
+        lp.y = 0;
 
         root.findViewById(R.id.fc_drag).setOnTouchListener(new View.OnTouchListener() {
             private int startX, startY;
             private float downX, downY;
+            private boolean dragging;
+            private final int touchSlop = ViewConfiguration.get(FloatingControllerService.this)
+                    .getScaledTouchSlop();
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
@@ -116,23 +125,65 @@ public class FloatingControllerService extends Service {
                         startY = lp.y;
                         downX = e.getRawX();
                         downY = e.getRawY();
+                        dragging = false;
                         return true;
                     case MotionEvent.ACTION_MOVE:
+                        if (!dragging && (Math.abs(e.getRawX() - downX) > touchSlop
+                                || Math.abs(e.getRawY() - downY) > touchSlop)) {
+                            dragging = true;
+                        }
+                        if (!dragging) {
+                            return true;
+                        }
                         lp.x = startX + (int) (e.getRawX() - downX);
                         lp.y = startY + (int) (e.getRawY() - downY);
                         wm.updateViewLayout(root, lp);
                         return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!dragging) {
+                            v.performClick();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
                     default:
-                        return false;
+                        return true;
                 }
             }
         });
-        root.findViewById(R.id.fc_start).setOnClickListener(v -> startSelected());
-        root.findViewById(R.id.fc_stop).setOnClickListener(v -> RobotmonClient.get().stopScript((r, e) ->
-                status.setText(e == null ? getString(R.string.stopped) : e.getMessage())));
+        root.findViewById(R.id.fc_drag).setOnClickListener(v -> openMainActivity());
+        toggleButton.setOnClickListener(v -> {
+            if (togglePending) {
+                return;
+            }
+            hideMainActivity();
+            if (scriptRunning) {
+                stopSelected();
+            } else {
+                startSelected();
+            }
+        });
         root.findViewById(R.id.fc_settings).setOnClickListener(v -> openSettings());
         root.findViewById(R.id.fc_close).setOnClickListener(v -> stopSelf());
         wm.addView(root, lp);
+        RobotmonClient.get().ping((r, e) -> {
+            if (e == null && r != null && !togglePending) {
+                setScriptRunning(r.getScriptRunning());
+            }
+        });
+    }
+
+    private void openMainActivity() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+    }
+
+    private void hideMainActivity() {
+        Intent intent = new Intent(MainActivity.ACTION_HIDE_MAIN);
+        intent.setPackage(getPackageName());
+        sendBroadcast(intent);
     }
 
     private void openSettings() {
@@ -149,6 +200,21 @@ public class FloatingControllerService extends Service {
         startActivity(intent);
     }
 
+    private void stopSelected() {
+        togglePending = true;
+        toggleButton.setEnabled(false);
+        RobotmonClient.get().stopScript((r, e) -> {
+            togglePending = false;
+            toggleButton.setEnabled(true);
+            if (e == null) {
+                setScriptRunning(false);
+                status.setText(R.string.stopped);
+            } else {
+                status.setText(e.getMessage());
+            }
+        });
+    }
+
     private void startSelected() {
         ScriptRepository repo = new ScriptRepository(this);
         String name = repo.getSelected();
@@ -163,10 +229,14 @@ public class FloatingControllerService extends Service {
             status.setText(e.getMessage());
             return;
         }
+        togglePending = true;
+        toggleButton.setEnabled(false);
         ScriptSettingsActivity.SaveCallback saveCallback = success -> {
             if (success) {
                 startSelectedScript(repo, name, code);
             } else {
+                togglePending = false;
+                toggleButton.setEnabled(true);
                 status.setText(R.string.settings_save_failed);
             }
         };
@@ -185,9 +255,18 @@ public class FloatingControllerService extends Service {
             } else if (!r.getError().isEmpty()) {
                 status.setText(r.getError());
             } else {
+                setScriptRunning(true);
                 subscribeLogs(); // the service may have been (re)started after the overlay opened
             }
+            togglePending = false;
+            toggleButton.setEnabled(true);
         });
+    }
+
+    private void setScriptRunning(boolean running) {
+        scriptRunning = running;
+        toggleButton.setImageResource(running ? R.drawable.fc_stop : R.drawable.fc_start);
+        toggleButton.setContentDescription(getString(running ? R.string.stop_script : R.string.start_script));
     }
 
     @Override

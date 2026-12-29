@@ -1,8 +1,11 @@
 package com.r2studio.robotmon.app;
 
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.r2studio.robotmon.R;
@@ -22,10 +26,12 @@ import com.r2studio.robotmon.grpc.LogMessage;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /** Robotmon APP (process 1): service status, launch helpers, script store entry. */
 public class MainActivity extends AppCompatActivity {
+    static final String ACTION_HIDE_MAIN = "com.r2studio.robotmon.app.ACTION_HIDE_MAIN";
     private static final int ROOT_START_PRECHECK_ATTEMPTS = 3;
     private static final int ROOT_START_CHECK_ATTEMPTS = 10;
     private static final long ROOT_START_RECENT_HEALTH_MS = 10_000;
@@ -37,8 +43,15 @@ public class MainActivity extends AppCompatActivity {
     private Runnable cancelLogs;
     private boolean connected;
     private boolean rootStartPending;
+    private boolean hideReceiverRegistered;
     private long lastSuccessfulPingAt;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final BroadcastReceiver hideReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            moveTaskToBack(true);
+        }
+    };
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             refreshStatus();
@@ -65,6 +78,7 @@ public class MainActivity extends AppCompatActivity {
         rootStartButton = findViewById(R.id.btn_root);
         rootStartButton.setOnClickListener(v -> startServiceWithRoot());
         findViewById(R.id.btn_store).setOnClickListener(v -> startActivity(new Intent(this, ScriptStoreActivity.class)));
+        findViewById(R.id.btn_store_local).setOnClickListener(v -> showLocalScriptStore());
         findViewById(R.id.btn_floating).setOnClickListener(v -> showFloating());
         findViewById(R.id.btn_stop_service).setOnClickListener(v -> RobotmonClient.get().shutdown((r, e) ->
                 refreshStatus()));
@@ -73,6 +87,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        IntentFilter filter = new IntentFilter(ACTION_HIDE_MAIN);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(hideReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(hideReceiver, filter);
+        }
+        hideReceiverRegistered = true;
         handler.post(poll);
     }
 
@@ -80,6 +101,10 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(poll);
+        if (hideReceiverRegistered) {
+            unregisterReceiver(hideReceiver);
+            hideReceiverRegistered = false;
+        }
     }
 
     @Override
@@ -206,5 +231,24 @@ public class MainActivity extends AppCompatActivity {
         }
         startForegroundService(new Intent(this, FloatingControllerService.class));
         moveTaskToBack(true);
+    }
+
+    private void showLocalScriptStore() {
+        ScriptRepository repository = new ScriptRepository(this);
+        List<String> scripts = repository.listBundledScripts();
+        if (scripts.isEmpty()) {
+            Toast.makeText(this, R.string.no_local_scripts, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = scripts.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.local_script_store)
+                .setItems(names, (dialog, which) -> {
+                    repository.setSelected(names[which]);
+                    Toast.makeText(this, R.string.script_activated, Toast.LENGTH_SHORT).show();
+                    showFloating();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 }

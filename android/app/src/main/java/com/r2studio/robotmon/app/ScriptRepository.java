@@ -17,6 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /** Stores installed scripts (*.js) in Download/Robotmon/scripts. */
 public final class ScriptRepository {
@@ -74,7 +76,7 @@ public final class ScriptRepository {
     }
 
     public List<String> list() {
-        List<String> out = new ArrayList<>();
+        Set<String> out = new LinkedHashSet<>();
         String[] names = dir.list((d, n) -> n.endsWith(".js"));
         if (names != null) {
             out.addAll(Arrays.asList(names));
@@ -87,13 +89,35 @@ public final class ScriptRepository {
                 }
             }
         }
-        java.util.Collections.sort(out);
-        return out;
+        out.addAll(listBundledScripts());
+        List<String> sorted = new ArrayList<>(out);
+        java.util.Collections.sort(sorted);
+        return sorted;
+    }
+
+    public List<String> listBundledScripts() {
+        Set<String> scripts = new LinkedHashSet<>();
+        addBundledScripts("scripts", scripts);
+        List<String> sorted = new ArrayList<>(scripts);
+        java.util.Collections.sort(sorted);
+        return sorted;
     }
 
     public String read(String name) throws IOException {
-        try (InputStream in = new java.io.FileInputStream(scriptFile(name))) {
+        try {
+            File script = scriptFile(name);
+            if (script.isFile()) {
+                try (InputStream in = new java.io.FileInputStream(script)) {
+                    return new String(readAll(in), StandardCharsets.UTF_8);
+                }
+            }
+        } catch (IOException ignored) {
+            // Fall back to scripts bundled in the APK.
+        }
+        try (InputStream in = ctx.getAssets().open("scripts/" + name)) {
             return new String(readAll(in), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IOException("Script not found: " + name, e);
         }
     }
 
@@ -151,11 +175,30 @@ public final class ScriptRepository {
     public String getSettingsPageUrl(String name) throws IOException {
         if (name.contains("/") || name.contains("\\")) {
             File script = scriptFile(name);
-            File html = new File(script.getParentFile(), "index.html");
-            if (!html.isFile()) {
-                throw new IOException("Missing settings page: " + html.getName());
+            if (script.isFile()) {
+                File html = new File(script.getParentFile(), "index.html");
+                if (!html.isFile()) {
+                    String fileName = name.substring(name.lastIndexOf('/') + 1);
+                    html = new File(script.getParentFile(),
+                            fileName.substring(0, fileName.length() - 3) + ".html");
+                }
+                if (!html.isFile()) {
+                    throw new IOException("Missing settings page: " + html.getName());
+                }
+                return android.net.Uri.fromFile(html).toString();
             }
-            return android.net.Uri.fromFile(html).toString();
+            String assetPath = "scripts/" + name;
+            String parent = assetPath.substring(0, assetPath.lastIndexOf('/'));
+            String htmlName = assetPath.substring(assetPath.lastIndexOf('/') + 1,
+                    assetPath.length() - 3) + ".html";
+            String htmlPath = parent + "/index.html";
+            if (!assetExists(htmlPath)) {
+                htmlPath = parent + "/" + htmlName;
+            }
+            if (!assetExists(htmlPath)) {
+                throw new IOException("Missing settings page: " + htmlName);
+            }
+            return "file:///android_asset/" + htmlPath;
         }
         if (!"index.js".equals(name)) {
             throw new IOException("No settings page for script");
@@ -168,7 +211,7 @@ public final class ScriptRepository {
             throw new IOException("Invalid script name");
         }
         if (name.contains("/") || name.contains("\\")) {
-            if (!name.matches("[^/\\\\]+/index\\.js")) {
+            if (!name.matches("[^/\\\\]+/[^/\\\\]+\\.js")) {
                 throw new IOException("Invalid script path");
             }
         } else if (!name.endsWith(".js")) {
@@ -185,6 +228,37 @@ public final class ScriptRepository {
     static String sanitize(String name) {
         String n = name.replaceAll("[^A-Za-z0-9._-]", "_");
         return n.endsWith(".js") ? n : n + ".js";
+    }
+
+    private void addBundledScripts(String assetDir, Set<String> out) {
+        try {
+            String[] entries = ctx.getAssets().list(assetDir);
+            if (entries == null) {
+                return;
+            }
+            for (String entry : entries) {
+                String path = assetDir + "/" + entry;
+                String[] children = ctx.getAssets().list(path);
+                if (children == null || children.length == 0) {
+                    if (!entry.endsWith(".js")) {
+                        continue;
+                    }
+                    out.add(path.substring("scripts/".length()));
+                } else {
+                    addBundledScripts(path, out);
+                }
+            }
+        } catch (IOException ignored) {
+            // Ignore unavailable or non-directory asset paths.
+        }
+    }
+
+    private boolean assetExists(String assetPath) {
+        try (InputStream in = ctx.getAssets().open(assetPath)) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

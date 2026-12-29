@@ -70,6 +70,12 @@
     </LinearLayout>
 
     <Button
+        android:id="@+id/btn_store_local"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/local_script_store" />
+
+    <Button
         android:id="@+id/btn_stop_service"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

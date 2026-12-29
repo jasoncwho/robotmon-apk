@@ -359,6 +359,14 @@ func (vm *VM) registerAPI() {
 		}
 		return rt.ToValue(s)
 	})
+
+	// --- compatibility ------------------------------------------------------
+	set("getUserPlan", func(c goja.FunctionCall) goja.Value {
+		return rt.ToValue(-1)
+	})
+	set("sendNormalMessage", func(c goja.FunctionCall) goja.Value {
+		return rt.ToValue("")
+	})
 }
 
 // Swipe drags pointer 0 from (x1,y1) to (x2,y2) over duringMs.

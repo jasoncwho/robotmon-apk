@@ -59,3 +59,27 @@ func TestGetImageColorsRejectsOutOfBoundsPoints(t *testing.T) {
 		t.Fatal("getImageColors() succeeded for an out-of-bounds point")
 	}
 }
+
+func TestGetUserPlan(t *testing.T) {
+	vm := New(nil, "")
+
+	result, err := vm.Run("get-user-plan", `getUserPlan()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "-1" {
+		t.Fatalf("getUserPlan() = %q, want %q", result, "-1")
+	}
+}
+
+func TestSendNormalMessage(t *testing.T) {
+	vm := New(nil, "")
+
+	result, err := vm.Run("send-normal-message", `typeof sendNormalMessage === 'function' && sendNormalMessage('title', 'body') === ''`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "true" {
+		t.Fatalf("sendNormalMessage check = %q, want %q", result, "true")
+	}
+}

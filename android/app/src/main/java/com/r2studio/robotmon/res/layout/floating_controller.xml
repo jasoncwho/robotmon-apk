@@ -7,31 +7,23 @@
     android:orientation="horizontal"
     android:padding="4dp">
 
-    <ImageView
+    <ImageButton
         android:id="@+id/fc_drag"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:contentDescription="@string/app_name"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/open_main"
         android:padding="4dp"
         android:src="@drawable/ic_robot" />
 
     <ImageButton
-        android:id="@+id/fc_start"
+        android:id="@+id/fc_toggle"
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/start_script"
         android:padding="8dp"
         android:src="@drawable/fc_start" />
-
-    <ImageButton
-        android:id="@+id/fc_stop"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/stop_script"
-        android:padding="8dp"
-        android:src="@drawable/fc_stop" />
 
     <ImageButton
         android:id="@+id/fc_settings"

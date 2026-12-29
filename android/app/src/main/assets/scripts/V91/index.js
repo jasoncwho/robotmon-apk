@@ -1091,7 +1091,7 @@ function checkFunction(f) {
 }
 function checkCanSendMessage() {
   _userPlan = -1;
-  if (typeof getUserPlan === 'function' && typeof sendNormalMessage === 'function') {
+  if (getUserPlan !== undefined && checkFunction(sendNormalMessage)) {
     _userPlan = getUserPlan();
   }
   console.log('User Plan', _userPlan);
