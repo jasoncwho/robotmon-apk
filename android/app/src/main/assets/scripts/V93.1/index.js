@@ -16,15 +16,15 @@ var Page = {
   TodayMissions: {
     name: 'TodayMissions',
     colors: [
-      {x: 764, y: 445, r: 248, g: 190, b: 15, match: true, threshold: 80},
-      {x: 781, y: 436, r: 165, g: 92, b: 63, match: true, threshold: 80},
-      {x: 823, y: 445, r: 248, g: 249, b: 249, match: true, threshold: 80},
-      {x: 554, y: 444, r: 45, g: 111, b: 142, match: true, threshold: 80},
-      {x: 550, y: 1421, r: 33, g: 196, b: 231, match: true, threshold: 80},
-      {x: 593, y: 1423, r: 240, g: 175, b: 8, match: true, threshold: 80},
+      {x: 763, y: 448, r: 247, g: 186, b: 8 , match: true, threshold: 80},
+      {x: 781, y: 436, r: 164, g: 90, b: 61, match: true, threshold: 80},
+      {x: 823, y: 445, r: 247, g: 248, b: 247, match: true, threshold: 80},
+      {x: 554, y: 444, r: 49, g: 117, b: 148, match: true, threshold: 80},
+      {x: 550, y: 1421, r: 33, g: 197, b: 233, match: true, threshold: 80},
+      {x: 593, y: 1423, r: 239, g: 176, b: 8, match: true, threshold: 80},
       {x: 176, y: 1658, r: 238, g: 172, b: 8, match: true, threshold: 80},
       {x: 55, y: 1649, r: 238, g: 172, b: 8, match: true, threshold: 80},
-      {x: 25, y: 1655, r: 8, g: 16, b: 26, match: true, threshold: 80}
+      {x: 25, y: 1655, r: 8, g: 16, b: 24, match: true, threshold: 80}
     ],
     back: {x: 176, y: 1662},
     next: {x: 176, y: 1662}
@@ -559,13 +559,15 @@ var Page = {
   MagicalTime: {
     name: 'MagicalTime',
     colors: [
-      {x: 817, y: 507, r: 244, g: 249, b: 243, match: true, threshold:  80},
-      {x: 594, y: 857, r: 248, g: 102, b: 121, match: true, threshold: 100},
-      {x: 208, y: 1217, r: 236, g: 175, b:   9, match: true, threshold:  80},
-      {x: 662, y: 1213, r: 232, g: 171, b:   5, match: true, threshold:  80}
+      {x: 536, y: 405, r: 33, g: 197, b: 231, match: true, threshold:  80},
+      {x: 817, y: 507, r: 254, g: 252, b: 254, match: true, threshold:  80},
+      {x: 594, y: 857, r: 255, g: 104, b: 124, match: true, threshold: 80},
+      {x: 208, y: 1217, r: 239, g: 176, b:   8, match: true, threshold:  80},
+      {x: 536, y: 1334, r: 33, g: 197, b: 232, match: true, threshold:  80},
+      {x: 662, y: 1213, r: 239, g: 174, b:   8, match: true, threshold:  80}
     ],
-    back: {x: 381, y: 1221},
-    next: {x: 856, y: 1221}
+    back: {x: 208, y: 1217},
+    next: {x: 208, y: 1217}
   },
   OutOfMedals: {
     name: 'OutOfMedals',
@@ -1963,6 +1965,12 @@ Tsum.prototype.escapeStuckPage = function(pageName, repeatCount) {
   this.sleep(1000);
   log('Click cancel button for high score.');
   this.tap(Button.gameHighScoreCancel);
+  log('Exit TodayMissions');
+  if (pageName === 'TodayMissions'){
+     this.tap(Page[pageName].back);
+     this.sleep(1000);
+   }
+
 /*   if (pageName === 'TodayMissions' || pageName === 'TodayMission') {
     this.tap(Page[pageName].back);
     this.sleep(1000);
@@ -2134,6 +2142,10 @@ Tsum.prototype.goGamePlayingPage = function() {
     } else if (page === 'GamePause') {
       this.isStartupPhase = false;
       this.tap(pageObj.next);
+      this.sleep(500);
+    } else if (page === 'MagicalTime'){
+      log('Magical time -> Cancel');
+      this.tap(pageObj.back);
       this.sleep(500);
     } else if (page === 'unknown') {
       //this.exitUnknownPage();
