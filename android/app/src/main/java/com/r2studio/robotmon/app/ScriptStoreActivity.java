@@ -1,18 +1,11 @@
 package com.r2studio.robotmon.app;
 
 import android.app.AlertDialog;
-import android.Manifest;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Build;
 import android.provider.Settings;
-import android.text.InputType;
 import android.widget.ArrayAdapter;
-import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,15 +14,18 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.r2studio.robotmon.R;
 
+import java.util.ArrayList;
 import java.util.List;
 
-/** Script store: install scripts from URL, select the active one, delete. */
+/** Script store: download scripts from the online catalogue, select the active one, delete. */
 public class ScriptStoreActivity extends AppCompatActivity {
-    private static final int STORAGE_PERMISSION_REQUEST = 41;
-
     private ScriptRepository repo;
-    private ArrayAdapter<String> adapter;
+    private ArrayAdapter<String> availableAdapter;
+    private ArrayAdapter<String> installedAdapter;
+    private final List<ScriptRepository.CatalogueEntry> catalogue = new ArrayList<>();
+    private final List<String> installedNames = new ArrayList<>();
     private TextView selected;
+    private TextView availableStatus;
     private boolean showControllerAfterPermission;
 
     @Override
@@ -38,19 +34,26 @@ public class ScriptStoreActivity extends AppCompatActivity {
         setContentView(R.layout.activity_store);
         repo = new ScriptRepository(this);
         selected = findViewById(R.id.selected);
-        ListView list = findViewById(R.id.list);
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, pos, id) -> {
-            String name = adapter.getItem(pos);
-            repo.setSelected(name);
+        availableStatus = findViewById(R.id.available_status);
+
+        ListView available = findViewById(R.id.available_list);
+        availableAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+        available.setAdapter(availableAdapter);
+        available.setOnItemClickListener((p, v, pos, id) -> confirmInstall(catalogue.get(pos)));
+        findViewById(R.id.btn_refresh).setOnClickListener(v -> loadCatalogue());
+
+        ListView installed = findViewById(R.id.installed_list);
+        installedAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+        installed.setAdapter(installedAdapter);
+        installed.setOnItemClickListener((p, v, pos, id) -> {
+            repo.setSelected(installedNames.get(pos));
             reload();
             Toast.makeText(this, R.string.script_activated, Toast.LENGTH_SHORT).show();
             showFloatingController();
         });
-        list.setOnItemLongClickListener((p, v, pos, id) -> {
-            String name = adapter.getItem(pos);
-            new AlertDialog.Builder(this).setTitle(getString(R.string.delete_q, name))
+        installed.setOnItemLongClickListener((p, v, pos, id) -> {
+            String name = installedNames.get(pos);
+            new AlertDialog.Builder(this).setTitle(getString(R.string.delete_q, repo.label(name)))
                     .setPositiveButton(android.R.string.ok, (d, w) -> {
                         repo.delete(name);
                         reload();
@@ -58,41 +61,19 @@ public class ScriptStoreActivity extends AppCompatActivity {
                     .setNegativeButton(android.R.string.cancel, null).show();
             return true;
         });
-        findViewById(R.id.btn_install).setOnClickListener(v -> showInstallDialog());
+
         reload();
-        requestStorageAccess();
+        loadCatalogue();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (repo != null && ScriptRepository.hasStorageAccess(this)) {
-            repo = new ScriptRepository(this);
-            reload();
-        }
+        reload();
         if (showControllerAfterPermission && Settings.canDrawOverlays(this)) {
             showControllerAfterPermission = false;
             startFloatingControllerAndHide();
         }
-    }
-
-    private void requestStorageAccess() {
-        if (ScriptRepository.hasStorageAccess(this)) {
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Toast.makeText(this, R.string.storage_access_required, Toast.LENGTH_LONG).show();
-            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-            try {
-                startActivity(intent);
-            } catch (ActivityNotFoundException e) {
-                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-            }
-            return;
-        }
-        requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_PERMISSION_REQUEST);
     }
 
     private void showFloatingController() {
@@ -111,62 +92,69 @@ public class ScriptStoreActivity extends AppCompatActivity {
         moveTaskToBack(true);
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == STORAGE_PERMISSION_REQUEST) {
-            if (ScriptRepository.hasStorageAccess(this)) {
-                repo = new ScriptRepository(this);
-                reload();
-            } else {
-                Toast.makeText(this, R.string.storage_access_required, Toast.LENGTH_LONG).show();
+    private void loadCatalogue() {
+        availableStatus.setText(R.string.catalogue_loading);
+        new Thread(() -> {
+            try {
+                List<ScriptRepository.CatalogueEntry> list =
+                        repo.fetchCatalogue(ScriptRepository.CATALOGUE_URL);
+                runOnUiThread(() -> {
+                    catalogue.clear();
+                    catalogue.addAll(list);
+                    renderAvailable();
+                    availableStatus.setText(list.isEmpty() ? getString(R.string.catalogue_empty) : "");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> availableStatus.setText(
+                        getString(R.string.catalogue_failed, e.getMessage())));
             }
+        }).start();
+    }
+
+    private void renderAvailable() {
+        availableAdapter.clear();
+        for (ScriptRepository.CatalogueEntry e : catalogue) {
+            String row = e.name + " v" + e.version;
+            if (repo.isInstalled(e)) {
+                row += getString(R.string.tag_installed);
+            } else if (!repo.installedVersions(e.name).isEmpty()) {
+                row += getString(R.string.tag_update);
+            }
+            availableAdapter.add(row);
         }
     }
 
     private void reload() {
-        List<String> names = repo.list();
-        adapter.clear();
-        adapter.addAll(names);
+        installedNames.clear();
+        installedNames.addAll(repo.list());
+        installedAdapter.clear();
+        for (String n : installedNames) {
+            installedAdapter.add(repo.label(n));
+        }
         String s = repo.getSelected();
-        selected.setText(getString(R.string.selected_script, s == null ? "-" : s));
+        selected.setText(getString(R.string.selected_script, s == null ? "-" : repo.label(s)));
+        renderAvailable();
     }
 
-    private void showInstallDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad, pad, 0);
-        EditText url = new EditText(this);
-        url.setHint(R.string.hint_url);
-        url.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        url.setText(R.string.default_script_url);
-        EditText name = new EditText(this);
-        name.setHint(R.string.hint_name);
-        box.addView(url);
-        box.addView(name);
-        new AlertDialog.Builder(this).setTitle(R.string.install_script).setView(box)
-                .setPositiveButton(R.string.install, (d, w) -> install(url.getText().toString().trim(),
-                        name.getText().toString().trim()))
+    private void confirmInstall(ScriptRepository.CatalogueEntry e) {
+        String title = getString(repo.isInstalled(e) ? R.string.reinstall_q : R.string.download_q,
+                e.name, e.version);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(e.message.isEmpty() ? null : e.message)
+                .setPositiveButton(R.string.download, (d, w) -> install(e))
                 .setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void install(String url, String name) {
-        if (url.isEmpty()) {
-            return;
-        }
-        if (name.isEmpty()) {
-            String[] parts = url.split("/");
-            name = parts.length >= 2 && parts[parts.length - 1].equals("index.js")
-                    ? parts[parts.length - 2] : parts[parts.length - 1];
-        }
-        final String fileName = name;
+    private void install(ScriptRepository.CatalogueEntry e) {
+        Toast.makeText(this, getString(R.string.downloading, e.name, e.version), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             String msg;
             try {
-                msg = getString(R.string.installed, repo.download(url, fileName));
-            } catch (Exception e) {
-                msg = getString(R.string.install_failed, e.getMessage());
+                repo.install(e);
+                msg = getString(R.string.installed, e.name + " v" + e.version);
+            } catch (Exception ex) {
+                msg = getString(R.string.install_failed, ex.getMessage());
             }
             final String m = msg;
             runOnUiThread(() -> {

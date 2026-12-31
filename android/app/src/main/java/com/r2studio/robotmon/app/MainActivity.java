@@ -18,7 +18,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.r2studio.robotmon.R;
@@ -26,7 +25,6 @@ import com.r2studio.robotmon.grpc.LogMessage;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 
 /** Robotmon APP (process 1): service status, launch helpers, script store entry. */
@@ -78,7 +76,6 @@ public class MainActivity extends AppCompatActivity {
         rootStartButton = findViewById(R.id.btn_root);
         rootStartButton.setOnClickListener(v -> startServiceWithRoot());
         findViewById(R.id.btn_store).setOnClickListener(v -> startActivity(new Intent(this, ScriptStoreActivity.class)));
-        findViewById(R.id.btn_store_local).setOnClickListener(v -> showLocalScriptStore());
         findViewById(R.id.btn_floating).setOnClickListener(v -> showFloating());
         findViewById(R.id.btn_stop_service).setOnClickListener(v -> RobotmonClient.get().shutdown((r, e) ->
                 refreshStatus()));
@@ -231,24 +228,5 @@ public class MainActivity extends AppCompatActivity {
         }
         startForegroundService(new Intent(this, FloatingControllerService.class));
         moveTaskToBack(true);
-    }
-
-    private void showLocalScriptStore() {
-        ScriptRepository repository = new ScriptRepository(this);
-        List<String> scripts = repository.listBundledScripts();
-        if (scripts.isEmpty()) {
-            Toast.makeText(this, R.string.no_local_scripts, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] names = scripts.toArray(new String[0]);
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.local_script_store)
-                .setItems(names, (dialog, which) -> {
-                    repository.setSelected(names[which]);
-                    Toast.makeText(this, R.string.script_activated, Toast.LENGTH_SHORT).show();
-                    showFloating();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
     }
 }
